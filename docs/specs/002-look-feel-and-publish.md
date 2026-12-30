@@ -3,10 +3,10 @@
 The casting prototype works but looks like placeholders, and is not yet worth playing.
 This round makes it look and feel alive, and publishes it.
 
-## Rules do not change
+## Drawing never decides
 
-Scores, speeds, sizes, timing and collision stay as in spec 001. Everything here
-reads the game state and never writes to it. All art and sound is made in code.
+Rule changes are in spec 003. Everything here reads the game state and never
+writes to it. All art and sound is made in code.
 
 ## Animation and detail
 
@@ -21,6 +21,8 @@ reads the game state and never writes to it. All art and sound is made in code.
 - **V9** A title screen explains the game in one line. The clock starts when Play is pressed.
 - **V10** With "reduce motion" set on the device, drifting and shaking effects are calmed.
 - **V11** A portrait phone is told that turning the phone gives a bigger view.
+
+- **V12** Motion has weight: a wind-up before a cast, springs that overshoot and settle, squash on landing, and a landed catch arcs into the boat.
 
 ## Publishing
 
