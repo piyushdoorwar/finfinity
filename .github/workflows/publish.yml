@@ -6,7 +6,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: publish
@@ -25,14 +27,16 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
-      - name: Push the built site to gh-pages
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          cd dist
-          git init -q -b gh-pages
-          git config user.name "$(git -C .. log -1 --format=%an)"
-          git config user.email "$(git -C .. log -1 --format=%ae)"
-          git add -A -f
-          git commit -qm "Publish ${GITHUB_SHA::7}"
-          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4

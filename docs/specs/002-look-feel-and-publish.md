@@ -26,8 +26,8 @@ writes to it. All art and sound is made in code.
 
 ## Publishing
 
-- **D1** A push to `main` runs the tests, builds, and publishes to the `gh-pages` branch.
-- **D2** The site is served at `https://finfinity.piyushdoorwar.com`.
+- **D1** A push to `main` runs the tests, builds, and deploys to GitHub Pages. `main` is the only branch (trunk-based development).
+- **D2** The site is served at `https://finfinity.piyushdoorwar.com`. Cloudflare only holds the DNS record.
 
 ## Done when
 
