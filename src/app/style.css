@@ -18,8 +18,8 @@ button:active:not(:disabled) { transform: scale(0.98); }
 .chip { border-radius: 18px; padding: 8px 18px; font-variant-numeric: tabular-nums; }
 .chip strong { font-size: 30px; font-weight: 800; line-height: 1.1; }
 .chip small { font-size: 14px; opacity: 0.7; }
-.score { top: 12px; left: 12px; width: 180px; height: 66px; }
-.time { top: 12px; left: 204px; height: 66px; min-width: 66px; display: grid; place-items: center; }
+.score { top: 12px; left: 12px; width: 212px; height: 66px; white-space: nowrap; }
+.time { top: 12px; left: 236px; height: 66px; min-width: 66px; display: grid; place-items: center; }
 .urgent { color: var(--coral); animation: beat 1s infinite; }
 .streak { left: 12px; bottom: 12px; background: var(--sun); color: var(--deep); font-size: 20px; font-weight: 800; animation: pop 0.3s ease-out; }
 .round { top: 12px; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; pointer-events: auto; }
@@ -97,7 +97,7 @@ progress::-moz-progress-bar { background: var(--sun); }
   .result dl { margin: 4px 0 8px; }
   .result .go { min-height: 46px; }
 }
-@media (max-width: 420px) { .score { width: 140px; } .time { left: 164px; } .round { width: 44px; height: 44px; } .sound { right: 62px; } .chip strong { font-size: 24px; } }
+@media (max-width: 420px) { .score { width: 158px; } .round { width: 44px; height: 44px; } .sound { right: 62px; } .chip strong { font-size: 24px; } }
 
 @keyframes beat { 50% { transform: scale(1.12); } }
 @keyframes pop { from { transform: scale(0.6); opacity: 0; } }

@@ -1,6 +1,6 @@
 /** Stand-in players for checking balance. */
 import { FISH, LINE, type Layout } from '../../src/game/rules/config';
-import { cast, createGame, inked, originOf, payout, step } from '../../src/game/rules/game';
+import { cast, createGame, drift, inked, originOf, payout, step } from '../../src/game/rules/game';
 import { LEVELS } from '../../src/game/rules/levels';
 import type { Fish, Game, PowerUp } from '../../src/game/rules/types';
 
@@ -44,18 +44,20 @@ export const careful = (seed: number): Player => {
       if (fish.kind === 'boot' || inked(game, fish)) continue;
       let at = { x: fish.x, y: fish.y };
       for (let i = 0; i < 4; i++) at = where(fish, Math.hypot(at.x - origin.x, at.y - origin.y) / (LINE.castSpeed * game.pace));
-      const far = Math.hypot(at.x - origin.x, at.y - origin.y);
+      // Aims upstream by as much as the current will carry the hook.
+      const aimX = at.x - drift(game, at.y);
+      const far = Math.hypot(aimX - origin.x, at.y - origin.y);
       if (far > game.reach) continue;
-      const angle = Math.atan2(at.y - origin.y, at.x - origin.x);
-      // Waits rather than cast through the octopus.
-      const { octopus } = game;
-      if (octopus) {
-        const t = Math.hypot(octopus.x - origin.x, octopus.y - origin.y) / (LINE.castSpeed * game.pace);
-        const ox = octopus.x + octopus.vx * t - origin.x;
-        const oy = octopus.y - origin.y;
+      const angle = Math.atan2(at.y - origin.y, aimX - origin.x);
+      // Waits rather than cast through the octopus or a jellyfish.
+      const inWay = (thing: { x: number; y: number; vx: number }, width: number) => {
+        const t = Math.hypot(thing.x - origin.x, thing.y - origin.y) / (LINE.castSpeed * game.pace);
+        const ox = thing.x + thing.vx * t - drift(game, thing.y) - origin.x;
+        const oy = thing.y - origin.y;
         const along = ox * Math.cos(angle) + oy * Math.sin(angle);
-        if (along > 0 && along < far && Math.abs(ox * Math.sin(angle) - oy * Math.cos(angle)) < 45) continue;
-      }
+        return along > 0 && along < far && Math.abs(ox * Math.sin(angle) - oy * Math.cos(angle)) < width;
+      };
+      if ((game.octopus && inWay(game.octopus, 45)) || game.jellies.some((jelly) => inWay(jelly, 34))) continue;
       const rate = payout(fish.kind, game.streak) / (0.7 + (far / LINE.castSpeed + far / FISH[fish.kind].returnSpeed) / game.pace);
       if (!best || rate > best.rate) best = { angle, rate };
     }
@@ -78,7 +80,7 @@ export const casual = (seed: number): Player => {
     const fish = game.fish.filter((f) => f.kind !== 'boot' && !inked(game, f) && far(f) < game.reach).sort((a, b) => far(a) - far(b))[Math.floor(r() * 3)];
     if (!fish) return;
     const x = fish.x + (fish.vx * far(fish)) / (LINE.castSpeed * game.pace) / 2;
-    game.aim = Math.atan2(fish.y - origin.y, x - origin.x) + gauss(r) * 0.05;
+    game.aim = Math.atan2(fish.y - origin.y, x - drift(game, fish.y) / 2 - origin.x) + gauss(r) * 0.05;
     cast(game);
   };
 };

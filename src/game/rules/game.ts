@@ -1,4 +1,4 @@
-import { BIG_HOOK_REACH, DURATION, EXTRA_SECONDS, FISH, INK, LAYOUTS, LINE, OCTOPUS, ORIGIN, PEARL_SECONDS, SPAWN_BAND, SLOW_WATER, STEP, STREAK, TANGLE_SECONDS, TWIN, WATER_Y, type Layout } from './config';
+import { BIG_HOOK_REACH, CURRENT, DURATION, EXTRA_SECONDS, FISH, INK, JELLY, LAYOUTS, LINE, OCTOPUS, ORIGIN, PEARL_SECONDS, SPAWN_BAND, SLOW_WATER, STEP, STREAK, TANGLE_SECONDS, TWIN, WATER_Y, type Layout } from './config';
 import { LEVELS } from './levels';
 import type { Fish, FishKind, Game, Line, PowerUp } from './types';
 
@@ -13,9 +13,10 @@ const idle = (phase: Line['phase'], game: { width: number; powerUps: PowerUp[] }
   caught: game.powerUps.includes('twin') ? [null, null] : [null],
 });
 
-/** Where the hooks are: the end of the line, or two points circling it. */
+/** Where the hooks are: the end of the line; two circle it on the way out and hang level on the way back. */
 export function hookPoints(game: Game, x = game.line.x, y = game.line.y, tick = game.tick) {
   if (game.line.caught.length === 1) return [{ x, y }];
+  if (game.line.phase === 'returning') return [{ x: x - TWIN.apart, y }, { x: x + TWIN.apart, y }];
   const angle = tick * STEP * TWIN.spin;
   const dx = Math.cos(angle) * TWIN.radius;
   const dy = Math.sin(angle) * TWIN.radius;
@@ -54,6 +55,11 @@ export function createGame(seed: number, duration = DURATION, level = 0, score =
     octopus: null,
     nextOctopus: 0,
     ink: [],
+    jellies: [],
+    stings: 0,
+    stung: false,
+    current: 0,
+    currentStart: 1,
     pearlsDue: [],
     status: 'playing',
     level,
@@ -77,7 +83,31 @@ export function createGame(seed: number, duration = DURATION, level = 0, score =
     for (let i = 0; i < count; i++) game.fish.push(spawn(game, kind, false));
   }
   if (level >= OCTOPUS.fromLevel) game.nextOctopus = tickWithin(game, OCTOPUS.first);
+  const jellies = level >= JELLY.twoFromLevel ? 2 : level >= JELLY.fromLevel ? 1 : 0;
+  for (let i = 0; i < jellies; i++) {
+    const homeY = SPAWN_BAND.top + 60 + random(game) * (game.height - SPAWN_BAND.top - 220);
+    const x = game.width * (i ? 0.72 : 0.24) + (random(game) - 0.5) * 60;
+    game.jellies.push({ x, y: homeY, homeY, vx: (random(game) < 0.5 ? 1 : -1) * JELLY.speed, phase: random(game) * 6 });
+  }
+  if (CURRENT.bend[level]) {
+    game.currentStart = random(game) < 0.5 ? 1 : -1;
+    game.current = currentAt(game);
+  }
   return game;
+}
+
+/** W1: swings smoothly from one side to the other, holding at full strength between turns. */
+function currentAt(game: Game): number {
+  if (!CURRENT.bend[game.level]) return 0;
+  // Starts part of the way in, so there is a push from the first cast.
+  const swing = Math.sin(((game.tick * STEP + 2) / CURRENT.period) * Math.PI * 2);
+  return game.currentStart * Math.max(-1, Math.min(1, swing * 1.6));
+}
+
+/** How far sideways the current carries a flying hook at this depth: little near the top, more below. */
+export function drift(game: Game, y: number): number {
+  const depth = Math.max(0, y - WATER_Y) / (game.height - WATER_Y);
+  return game.current * CURRENT.bend[game.level] * depth * depth;
 }
 
 /** A tick so many seconds from now, within the given range. */
@@ -156,6 +186,15 @@ function moveOctopus(game: Game): void {
   if (octopus.x < -OCTOPUS.radius - 1 || octopus.x > game.width + OCTOPUS.radius + 1) dismiss(game);
 }
 
+function moveJellies(game: Game): void {
+  for (const jelly of game.jellies) {
+    jelly.x += jelly.vx * STEP;
+    jelly.y = jelly.homeY + JELLY.pulse * Math.sin(game.tick * STEP * 1.1 + jelly.phase);
+    if (jelly.x < JELLY.radius) jelly.vx = Math.abs(jelly.vx);
+    if (jelly.x > game.width - JELLY.radius) jelly.vx = -Math.abs(jelly.vx);
+  }
+}
+
 function dismiss(game: Game): void {
   game.octopus = null;
   game.nextOctopus = tickWithin(game, OCTOPUS.again);
@@ -166,17 +205,30 @@ function extend(game: Game): void {
   const dx = Math.cos(game.aim);
   const dy = Math.sin(game.aim);
   const origin = originOf(game);
-  const out = Math.hypot(line.x - origin.x, line.y - origin.y);
+  // Depth is not moved by the current, so it gives the distance flown.
+  const out = (line.y - origin.y) / dy;
   // Furthest the hook may go: full reach, a side wall or the seabed.
   let limit = game.reach;
   if (dx > 0) limit = Math.min(limit, (game.width - origin.x) / dx);
   if (dx < 0) limit = Math.min(limit, -origin.x / dx);
   limit = Math.min(limit, (game.height - origin.y) / dy);
   const next = Math.min(limit, out + LINE.castSpeed * game.pace * STEP);
-  const x = origin.x + dx * next;
   const y = origin.y + dy * next;
+  const x = origin.x + dx * next + drift(game, y);
 
   const reach = (game.powerUps.includes('bighook') ? BIG_HOOK_REACH : 0) + (line.caught.length > 1 ? TWIN.reach : 0);
+  // J2: a sting ends the cast. What another hook already holds still comes home.
+  const stung = game.jellies.find((jelly) =>
+    hookPoints(game, x, y).some((to, hook) => entry(hookPoints(game, line.x, line.y, game.tick - 1)[hook].x, hookPoints(game, line.x, line.y, game.tick - 1)[hook].y, to.x, to.y, jelly, JELLY.radius) !== null),
+  );
+  if (stung) {
+    game.stings++;
+    game.stung = true;
+    line.x = x;
+    line.y = y;
+    line.phase = 'returning';
+    return;
+  }
   const before = hookPoints(game, line.x, line.y, game.tick - 1);
   const after = hookPoints(game, x, y);
   for (let hook = 0; hook < line.caught.length; hook++) {
@@ -208,8 +260,9 @@ function extend(game: Game): void {
     line.struck ||= out + first.at;
     // A single hook stops where it struck.
     if (line.caught.length === 1) {
-      line.x = origin.x + dx * (out + first.at);
-      line.y = origin.y + dy * (out + first.at);
+      const along = first.at / (Math.hypot(to.x - from.x, to.y - from.y) || 1);
+      line.x = from.x + (to.x - from.x) * along;
+      line.y = from.y + (to.y - from.y) * along;
       line.phase = 'returning';
       return;
     }
@@ -218,7 +271,8 @@ function extend(game: Game): void {
   line.y = y;
   // The second hook gets a short stretch more, then the line comes in.
   const spent = line.struck > 0 && next >= line.struck + TWIN.follow;
-  if (next >= limit || spent || line.caught.every(Boolean)) line.phase = 'returning';
+  const swept = x < 0 || x > game.width;
+  if (next >= limit || swept || spent || line.caught.every(Boolean)) line.phase = 'returning';
 }
 
 function retrieve(game: Game): void {
@@ -235,9 +289,11 @@ function retrieve(game: Game): void {
     line.y += (dy / left) * travel;
     return;
   }
+  const sting = game.stung;
+  game.stung = false;
   if (!held.length) {
     game.streak = 0;
-    game.tangle = Math.round(TANGLE_SECONDS / STEP);
+    game.tangle = Math.round((sting ? JELLY.stun : TANGLE_SECONDS) / STEP);
     game.line = idle('tangled', game);
     return;
   }
@@ -251,7 +307,8 @@ function retrieve(game: Game): void {
     if (kind === 'pearl') game.pearlsDue.push(game.tick + Math.round(PEARL_SECONDS / STEP));
     else game.fish.push(spawn(game, kind, true));
   }
-  game.line = idle('ready', game);
+  game.line = idle(sting ? 'tangled' : 'ready', game);
+  if (sting) game.tangle = Math.round(JELLY.stun / STEP);
 }
 
 export function step(game: Game): void {
@@ -265,6 +322,8 @@ export function step(game: Game): void {
   }
   moveFish(game);
   moveOctopus(game);
+  moveJellies(game);
+  game.current = currentAt(game);
   for (const cloud of game.ink) cloud.ticks--;
   game.ink = game.ink.filter((cloud) => cloud.ticks > 0);
   while (game.pearlsDue.length && game.pearlsDue[0] <= game.tick) {

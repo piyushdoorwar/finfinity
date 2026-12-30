@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BIG_HOOK_REACH, FISH, LINE, SLOW_WATER, TWIN, ORIGIN, STEP, WATER_Y, WORLD } from '../../src/game/rules/config';
 import { LEVELS } from '../../src/game/rules/levels';
-import { aimAt, cast, createGame, hookPoints, nudgeAim, payout, step } from '../../src/game/rules/game';
+import { aimAt, cast, createGame, drift, hookPoints, nudgeAim, payout, step } from '../../src/game/rules/game';
 import type { Fish, FishKind, Game } from '../../src/game/rules/types';
 
 const fish = (kind: FishKind, x: number, y: number, vx = 0): Fish => ({ id: 900, kind, x, y, vx, homeY: y });
@@ -264,6 +264,17 @@ describe('power-ups', () => {
     expect(game.fish).toHaveLength(2);
   });
 
+  it('T1 lifts two catches side by side', () => {
+    const game = twin(fish('small', 400, 250));
+    castAt(game, 400, 500);
+    while (game.line.phase !== 'returning') step(game);
+    for (let i = 0; i < 3; i++) {
+      step(game);
+      const [a, b] = hookPoints(game);
+      expect([a.y, b.x - a.x]).toEqual([b.y, 2 * TWIN.apart]);
+    }
+  });
+
   it('P3 comes in a short way after a lone catch', () => {
     const game = twin(fish('small', 400, 300));
     castAt(game, 400, 500);
@@ -347,5 +358,51 @@ describe('pearls', () => {
     expect(game.fish).toHaveLength(0);
     run(game, 0.2);
     expect(game.fish.map((f) => f.kind)).toEqual(['pearl']);
+  });
+});
+
+describe('jellyfish and current', () => {
+  const lake = (level: number): Game => ({ ...createGame(1, 60, level), fish: [], jellies: [], nextOctopus: 0 });
+  const jelly = { x: 400, y: 300, vx: 0, homeY: 300, phase: 0 };
+
+  it('J1 has one jellyfish from level 7 and two from level 9', () => {
+    expect([5, 6, 7, 8, 9].map((level) => createGame(1, 60, level).jellies.length)).toEqual([0, 1, 1, 2, 2]);
+  });
+
+  it('J2 stings the line and holds the next cast for 3 seconds', () => {
+    const game = { ...lake(6), jellies: [{ ...jelly }] };
+    castAt(game, 400, 500);
+    step(game);
+    while (game.line.phase !== 'tangled') step(game);
+    expect(game.stings).toBe(1);
+    run(game, 2.8);
+    expect(cast(game)).toBe(false);
+    run(game, 0.4);
+    expect(game.line.phase).toBe('ready');
+  });
+
+  it('W1 carries the hook further the deeper it goes, and turns round', () => {
+    const game = lake(7);
+    expect(Math.abs(game.current)).toBeGreaterThan(0.5);
+    expect(Math.abs(drift(game, 600))).toBeCloseTo(70 * Math.abs(game.current));
+    expect(Math.abs(drift(game, 300))).toBeLessThan(Math.abs(drift(game, 500)) / 2);
+    expect(drift(game, WATER_Y)).toBeCloseTo(0);
+    const first = Math.sign(game.current);
+    run(game, 12);
+    expect(Math.sign(game.current)).toBe(-first);
+    expect(lake(6).current).toBe(0);
+  });
+
+  it('W2 catches upstream aim, and leaves the fish alone', () => {
+    const game = lake(9);
+    game.fish = [fish('small', 400, 500)];
+    castAt(game, 400, 500);
+    runUntilReady(game);
+    expect(game.score).toBe(0);
+    game.fish = [fish('small', 400, 500)];
+    game.tick = 0;
+    castAt(game, 400 - drift(game, 500), 500);
+    runUntilReady(game);
+    expect(game.score).toBe(25);
   });
 });

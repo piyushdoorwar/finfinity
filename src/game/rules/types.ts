@@ -31,6 +31,15 @@ export interface Octopus {
   homeY: number;
 }
 
+export interface Jelly {
+  x: number;
+  y: number;
+  vx: number;
+  homeY: number;
+  /** Where it is in its pulse. */
+  phase: number;
+}
+
 export interface Ink {
   x: number;
   y: number;
@@ -49,6 +58,14 @@ export interface Game {
   /** Tick at which the next octopus sets out; 0 if this level has none. */
   nextOctopus: number;
   ink: Ink[];
+  jellies: Jelly[];
+  /** Stings so far, and whether the line now coming in carries one. */
+  stings: number;
+  stung: boolean;
+  /** The water's sideways push, from -1 (left) to 1 (right). */
+  current: number;
+  /** Which way the current first runs. */
+  currentStart: 1 | -1;
   /** Ticks at which landed pearls come back. */
   pearlsDue: number[];
   status: Status;

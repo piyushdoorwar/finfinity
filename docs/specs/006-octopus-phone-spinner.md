@@ -28,7 +28,7 @@ This replaces spec 001's single play area, spec 004's targets and spec 002's V11
 
 ## Twin spinner
 
-- **T1** The two hooks circle 20 units out on visible arms, turned outwards, with a trail. An empty hook keeps spinning while the other holds a catch. The wider circle still catches a fish aimed at.
+- **T1** On the way out the two hooks circle 20 units from a swivel on visible arms. On the way back they stop turning and hang level, 26 units each side, so two catches lift side by side. At the boat they rest. The circle still catches a fish aimed at.
 
 ## Upright phones
 

@@ -450,3 +450,39 @@ export function paintInk(c: Ctx) {
     puff(125 + Math.cos(a) * d, 125 + Math.sin(a) * d, 16 + r() * 24, 0.55 + r() * 0.4);
   }
 }
+
+export const JELLY_ART = { width: 52, height: 76 };
+
+/** A glowing jellyfish: a pulsing bell, frilled arms and fine trailing threads. */
+export function paintJellyfish(c: Ctx, time = 0) {
+  const squeeze = Math.sin(time * 3.2) * 0.09;
+  const half = 22 * (1 - squeeze);
+  const top = 4 - squeeze * 20;
+  c.lineCap = 'round';
+  blob(c, 26, 22, 25, 22, 'rgba(255,150,230,0.16)');
+  for (let i = 0; i < 7; i++) {
+    const x = 26 + (i / 6 - 0.5) * half * 1.7;
+    const sway = Math.sin(time * 2.4 + i * 1.3) * 6;
+    line(c, `M${x} 28 C${x + sway} 42 ${x - sway} 56 ${x + sway * 0.6} ${66 + (i % 3) * 3}`, 'rgba(255,190,240,0.65)', 1);
+  }
+  for (const i of [-1, 0, 1]) {
+    const sway = Math.sin(time * 2 + i * 2) * 4;
+    line(c, `M${26 + i * 6} 28 q${sway} 8 0 14 t${sway} 16`, 'rgba(255,120,210,0.8)', 3.2);
+  }
+  const bell = `M${26 - half} 30 C${26 - half} ${top - 4} ${26 + half} ${top - 4} ${26 + half} 30 Q${26 + half * 0.66} 25 ${26 + half * 0.33} 31 Q26 25 ${26 - half * 0.33} 31 Q${26 - half * 0.66} 25 ${26 - half} 30 Z`;
+  fill(c, bell, gradient(c, top, 31, 'rgba(255,215,248,0.95)', 'rgba(232,110,214,0.72)', 'rgba(160,80,220,0.6)'), 'rgba(255,230,252,0.9)', 1.2);
+  blob(c, 26 - half * 0.4, top + 10, half * 0.24, 4, 'rgba(255,255,255,0.65)', -0.6);
+  for (const i of [-1, 0, 1]) blob(c, 26 + i * 7, 19 + Math.abs(i) * 2, 3, 4.5, 'rgba(255,240,120,0.55)', i * 0.4);
+}
+
+export const CURRENT_ART = { width: 60, height: 40 };
+
+/** The sign for moving water, as the level card shows it. */
+export function paintCurrent(c: Ctx) {
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  for (const [y, from] of [[9, 8], [20, 2], [31, 12]]) {
+    line(c, `M${from} ${y} q8 -6 16 0 t16 0 t12 0`, '#7fe0f0', 3);
+    line(c, `M${from + 40} ${y - 5} l7 5 l-7 5`, '#7fe0f0', 3);
+  }
+}

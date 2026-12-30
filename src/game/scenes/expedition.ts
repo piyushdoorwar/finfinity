@@ -1,13 +1,13 @@
 import * as Phaser from 'phaser';
-import { FISH, INK, TWIN, WATER_Y } from '../rules/config';
+import { CURRENT, FISH, INK, TWIN, WATER_Y } from '../rules/config';
 import { guideEnd } from '../rules/guide';
-import { hookPoints, originOf } from '../rules/game';
+import { drift, hookPoints, originOf } from '../rules/game';
 import type { Fish, Game } from '../rules/types';
 import { bindInput } from '../input';
 import type { Session } from '../session';
 import { BLEED, fitZoom } from '../view/viewport';
 import { BACK_RES, createArt, RES, speciesOf, STRIPS, textureOf } from '../view/art';
-import { BOAT, HOOK, INK_ART, OCTOPUS_ART, paintAnemone, paintOctopus, WEEDS, type Weed } from '../view/scenery';
+import { BOAT, HOOK, INK_ART, JELLY_ART, paintJellyfish, OCTOPUS_ART, paintAnemone, paintOctopus, WEEDS, type Weed } from '../view/scenery';
 import type { Audio } from '../view/audio';
 import { detect, watch, type GameEvent, type Seen } from '../view/events';
 import { FishSprite } from '../view/fish';
@@ -55,6 +55,11 @@ class ExpeditionScene extends Phaser.Scene {
   private octopus!: Phaser.GameObjects.Image;
   private octopusArt!: Phaser.Textures.CanvasTexture;
   private clouds: Phaser.GameObjects.Image[] = [];
+  private jellies: Phaser.GameObjects.Image[] = [];
+  private jellyArt!: Phaser.Textures.CanvasTexture;
+  /** How far the streaks have been carried. */
+  private flow = 0;
+  private stunned = 0;
   /** The size of the lake this renderer painted. */
   private lake!: { width: number; height: number };
   private origin!: Point;
@@ -70,6 +75,7 @@ class ExpeditionScene extends Phaser.Scene {
     this.origin = originOf(this.session.game);
     createArt(this, this.lake);
     this.octopusArt = this.textures.createCanvas('octopus', OCTOPUS_ART.width * RES, OCTOPUS_ART.height * RES)!;
+    this.jellyArt = this.textures.createCanvas('jellyfish', JELLY_ART.width * RES, JELLY_ART.height * RES)!;
     this.octopus = this.add.image(0, 0, 'octopus').setScale(1 / RES).setDepth(3.5).setVisible(false);
     this.frame();
     this.scale.on('resize', this.frame, this);
@@ -132,7 +138,7 @@ class ExpeditionScene extends Phaser.Scene {
     for (const weed of this.weeds) {
       weed.strips.forEach((strip, i) => {
         const up = 1 - i / STRIPS;
-        strip.x = weed.x + Math.sin(t * 1.1 + weed.phase + up * 2.4) * 11 * up * up;
+        strip.x = weed.x + (Math.sin(t * 1.1 + weed.phase + up * 2.4) * 11 + this.session.game.current * 22) * up * up;
       });
     }
     // It crosses now and then, left to right.
@@ -172,6 +178,9 @@ class ExpeditionScene extends Phaser.Scene {
     this.drawScenery(seconds);
     this.drawFish(game, seconds);
     this.drawOctopus(game);
+    this.drawJellies(game);
+    this.drawCurrent(game, seconds);
+    this.stunned = Math.max(0, this.stunned - seconds);
     this.drawRig(game, seconds);
     this.drawParticles(seconds);
   }
@@ -213,6 +222,45 @@ class ExpeditionScene extends Phaser.Scene {
     this.clouds.slice(game.ink.length).forEach((image) => image.setVisible(false));
   }
 
+  private drawJellies(game: Game) {
+    if (game.jellies.length) {
+      const c = this.jellyArt.context;
+      c.setTransform(RES, 0, 0, RES, 0, 0);
+      c.clearRect(0, 0, JELLY_ART.width, JELLY_ART.height);
+      paintJellyfish(c, this.time_);
+      this.jellyArt.refresh();
+    }
+    game.jellies.forEach((jelly, i) => {
+      const image = (this.jellies[i] ??= this.add.image(0, 0, 'jellyfish').setOrigin(0.5, 0.32).setScale(1 / RES).setDepth(3.4));
+      image.setVisible(true).setPosition(jelly.x, jelly.y).setRotation((jelly.vx > 0 ? 1 : -1) * 0.12);
+    });
+    this.jellies.slice(game.jellies.length).forEach((image) => image.setVisible(false));
+  }
+
+  /** W3: streaks and arrows that follow the water's push. */
+  private drawCurrent(game: Game, seconds: number) {
+    if (!CURRENT.bend[game.level]) return;
+    const { current } = game;
+    const strength = Math.abs(current);
+    const way = Math.sign(current) || 1;
+    this.flow += current * 150 * seconds;
+    const span = this.lake.width + 200;
+    for (let i = 0; i < 26; i++) {
+      const x = ((((i * 173 + this.flow * (0.6 + (i % 4) * 0.2)) % span) + span) % span) - 100;
+      const y = WATER_Y + 40 + ((i * 97) % (this.lake.height - WATER_Y - 100));
+      this.behind.lineStyle(2, 0xd9fbff, 0.3 * strength).lineBetween(x, y, x + way * (16 + 30 * strength), y);
+    }
+    // Arrows under the boat: more of them the harder it runs.
+    const arrows = Math.ceil(strength * 3);
+    const x = this.origin.x + way * 62;
+    const y = WATER_Y + 24;
+    for (let i = 0; i < arrows; i++) {
+      const at = x + way * (i * 14 + ((this.time_ * 18) % 14));
+      this.behind.lineStyle(4, 0x06202f, 0.45).lineBetween(at - way * 6, y - 7, at + way * 2, y).lineBetween(at + way * 2, y, at - way * 6, y + 7);
+      this.behind.lineStyle(2.4, 0xffe36b, 0.95).lineBetween(at - way * 6, y - 7, at + way * 2, y).lineBetween(at + way * 2, y, at - way * 6, y + 7);
+    }
+  }
+
   private react(event: GameEvent, game: Game) {
     this.audio.play(event, game.status === 'cleared');
     const { x, y } = game.line;
@@ -227,6 +275,11 @@ class ExpeditionScene extends Phaser.Scene {
       this.bend.kick(-9);
     }
     if (event.type === 'hit') this.dip.kick(46);
+    if (event.type === 'sting') {
+      this.stunned = 1;
+      this.burst(x, y, 18, 0xff9be6, 140);
+      this.popup(x, Math.max(WATER_Y + 60, y - 40), 'Stung!', 30, '#ffb8ee');
+    }
     if (event.type === 'ink') this.popup(x, Math.max(WATER_Y + 60, y - 40), 'Inked!', 30, '#d9c4ff');
     if (event.type === 'miss' && game.line.y > WATER_Y) this.popup(x, Math.min(y, this.lake.height - 30), 'Miss', 20, '#cfe9f5');
     if (event.type === 'landed') {
@@ -353,28 +406,24 @@ class ExpeditionScene extends Phaser.Scene {
   private drawFish(game: Game, seconds: number) {
     const alive = new Set<number>();
     const { line } = game;
-    const show = (fish: Fish, x: number, y: number, hooked: boolean, noseTo?: number) => {
+    const show = (fish: Fish, x: number, y: number, hooked: boolean, side?: 1 | -1) => {
       alive.add(fish.id);
       if (fish.kind === 'pearl' || fish.kind === 'boot') return this.drawThing(fish, x, y, hooked);
-      const heading = fish.vx < 0 ? -1 : 1;
+      const heading = side ?? (fish.vx < 0 ? -1 : 1);
       let sprite = this.fish.get(fish.id);
       if (!sprite) this.fish.set(fish.id, (sprite = new FishSprite(this, speciesOf(fish)!, heading)));
       // A nearby hook makes a fish beat its tail harder. It does not change its path.
       const near = line.phase === 'casting' ? Math.max(0, 1 - Math.hypot(line.x - x, line.y - y) / 130) : 0;
       // Nose follows the climb or dive.
       const tilt = FISH[fish.kind].dip ? Math.cos(game.tick / 60 * 1.7 + fish.id * 2) * 0.28 : 0;
-      sprite.update(seconds, x, y, heading, Math.abs(fish.vx), hooked, this.calm, near * 2, tilt, noseTo);
+      sprite.update(seconds, x, y, heading, Math.abs(fish.vx), hooked, this.calm, near * 2, tilt);
     };
     for (const fish of game.fish) show(fish, fish.x, fish.y, false);
     // The hook is in the mouth, so the body hangs below it.
     const points = hookPoints(game);
+    // Two catches hang side by side, each turned away from the other.
     line.caught.forEach((fish, i) => {
-      if (!fish) return;
-      const { x, y } = points[i];
-      const { radius } = FISH[fish.kind];
-      if (points.length === 1) return show(fish, x, y + radius, true);
-      const out = Math.atan2(y - line.y, x - line.x);
-      show(fish, x + Math.cos(out) * radius, y + Math.sin(out) * radius, true, out + Math.PI);
+      if (fish) show(fish, points[i].x, points[i].y + FISH[fish.kind].radius, true, points.length > 1 ? (i ? 1 : -1) : undefined);
     });
     for (const [id, sprite] of this.fish) {
       if (!alive.has(id)) {
@@ -434,7 +483,13 @@ class ExpeditionScene extends Phaser.Scene {
 
     const end: Point = line.phase === 'ready' ? { x: tip.x, y: WATER_Y - 6 + Math.sin(this.time_ * 3) * 1.5 } : { x: line.x, y: line.y };
     const sag = line.phase === 'casting' ? 14 : line.phase === 'returning' && !holding ? 5 : 0;
-    g.lineStyle(1.4, 0xf5fbff, 0.95).strokePoints(lineCurve(tip, end, sag, 16).map((p) => new Phaser.Math.Vector2(p.x, p.y)));
+    const path = lineCurve(tip, end, sag, 16);
+    // Carried by the current, a flying line bows the same way the hook went.
+    if (line.phase === 'casting' && game.current) {
+      const whole = drift(game, end.y);
+      path.forEach((p, i) => (p.x += drift(game, p.y) - whole * (i / 16)));
+    }
+    g.lineStyle(1.4, 0xf5fbff, 0.95).strokePoints(path.map((p) => new Phaser.Math.Vector2(p.x, p.y)));
     const twin = line.caught.length === 2;
     if (!twin) {
       this.hooks[1].setVisible(false);
@@ -447,7 +502,7 @@ class ExpeditionScene extends Phaser.Scene {
       const spin = this.time_ * 9;
       for (let i = 0; i < 8; i++) {
         const a = spin + (i / 8) * Math.PI * 2;
-        f.fillStyle(0xff8a73, i / 8).fillCircle(this.origin.x + Math.cos(a) * 14, WATER_Y + 26 + Math.sin(a) * 14, 3);
+        f.fillStyle(game.tangle > 72 || this.stunned > 0 ? 0xff9be6 : 0xff8a73, i / 8).fillCircle(this.origin.x + Math.cos(a) * 14, WATER_Y + 26 + Math.sin(a) * 14, 3);
       }
     }
     // Bubbles trail a flying hook.
@@ -464,31 +519,37 @@ class ExpeditionScene extends Phaser.Scene {
     }
   }
 
-  /** T1: two hooks on arms about a swivel, turned outwards, each trailing an arc. */
+  /** T1: two hooks on arms from a swivel: circling on the way out, level on the way back and at rest. */
   private spinner(g: Phaser.GameObjects.Graphics, game: Game, end: Point) {
     const { line } = game;
-    const flying = line.phase === 'casting' || line.phase === 'returning';
-    const turn = flying ? game.tick / 60 * TWIN.spin : this.time_ * 3;
-    const centre = flying ? end : { x: end.x, y: end.y + 10 };
-    g.lineStyle(1.2, 0xffffff, 0.25).strokeCircle(centre.x, centre.y, TWIN.radius);
+    const out = line.phase === 'casting';
+    const centre = line.phase === 'ready' || line.phase === 'tangled' ? { x: end.x, y: end.y + 6 } : end;
+    const points = line.phase === 'ready' || line.phase === 'tangled'
+      ? [{ x: centre.x - TWIN.apart, y: centre.y + 8 }, { x: centre.x + TWIN.apart, y: centre.y + 8 }]
+      : hookPoints(game);
     this.hooks.forEach((hook, i) => {
-      const angle = turn + i * Math.PI;
-      const tip = { x: centre.x + Math.cos(angle) * TWIN.radius, y: centre.y + Math.sin(angle) * TWIN.radius };
-      // The trail fades behind the direction of travel.
-      for (let k = 0; k < 7; k++) {
-        g.lineStyle(4 - k * 0.45, 0xbff4ff, 0.6 - k * 0.08);
-        g.beginPath();
-        g.arc(centre.x, centre.y, TWIN.radius, angle - (k + 1) * 0.24, angle - k * 0.24);
-        g.strokePath();
+      const tip = points[i];
+      const angle = Math.atan2(tip.y - centre.y, tip.x - centre.x);
+      // A short, faint trail shows which way they turn.
+      if (out) {
+        for (let k = 0; k < 4; k++) {
+          g.lineStyle(2.5 - k * 0.5, 0xbff4ff, 0.35 - k * 0.08);
+          g.beginPath();
+          g.arc(centre.x, centre.y, TWIN.radius, angle - (k + 1) * 0.22, angle - k * 0.22);
+          g.strokePath();
+        }
       }
-      g.lineStyle(3.4, 0x1b2228, 0.9).lineBetween(centre.x, centre.y, tip.x, tip.y);
-      g.lineStyle(1.8, 0xdfe7ec, 1).lineBetween(centre.x, centre.y, tip.x, tip.y);
-      // The bend leads outwards, so both hooks can be seen going round.
-      hook.setVisible(!line.caught[i]).setPosition(tip.x, tip.y).setRotation(angle - Math.PI / 2).setScale(1.15 / RES).setFlipX(false);
+      g.lineStyle(3, 0x1b2228, 0.85).lineBetween(centre.x, centre.y, tip.x, tip.y);
+      g.lineStyle(1.6, 0xdfe7ec, 1).lineBetween(centre.x, centre.y, tip.x, tip.y);
+      hook
+        .setVisible(!line.caught[i])
+        .setPosition(tip.x, tip.y)
+        .setRotation(out ? angle - Math.PI / 2 : 0)
+        .setScale(1 / RES)
+        .setFlipX(i === 1);
     });
-    g.fillStyle(0x6b4a10).fillCircle(centre.x, centre.y, 5.5);
-    g.fillStyle(0xffc94a).fillCircle(centre.x, centre.y, 4);
-    g.fillStyle(0xfff2c0).fillCircle(centre.x - 1.2, centre.y - 1.2, 1.4);
+    g.fillStyle(0x6b4a10).fillCircle(centre.x, centre.y, 4.5);
+    g.fillStyle(0xffc94a).fillCircle(centre.x, centre.y, 3.2);
   }
 
   private drawParticles(seconds: number) {

@@ -2,7 +2,7 @@ import { WATER_Y } from '../rules/config';
 import type { FishKind, Game, Phase, Status } from '../rules/types';
 
 export type GameEvent =
-  | { type: 'cast' | 'hit' | 'miss' | 'ink' | 'quota' | 'end' }
+  | { type: 'cast' | 'hit' | 'miss' | 'ink' | 'sting' | 'quota' | 'end' }
   | { type: 'splash'; x: number }
   | { type: 'tick'; left: number }
   | { type: 'landed'; fish: Caught[]; value: number; streak: number };
@@ -25,6 +25,7 @@ export interface Seen {
   /** Ticks left on the newest ink cloud. */
   ink: number;
   beat: number;
+  stings: number;
   x: number;
   y: number;
   caught: Caught[];
@@ -38,6 +39,7 @@ export const watch = (game: Game): Seen => ({
   status: game.status,
   ink: game.ink.at(-1)?.ticks ?? 0,
   beat: countdownBeat(game.timeLeft),
+  stings: game.stings,
   x: game.line.x,
   y: game.line.y,
   caught: game.line.caught.flatMap((f) => (f ? [{ id: f.id, kind: f.kind }] : [])),
@@ -55,7 +57,9 @@ export function detect(seen: Seen, game: Game): { events: GameEvent[]; seen: See
   if (now.hits > seen.hits) events.push({ type: 'hit' });
   const sprayed = now.ink > seen.ink;
   if (sprayed) events.push({ type: 'ink' });
-  if (seen.phase === 'casting' && now.phase === 'returning' && !now.caught.length && !sprayed) events.push({ type: 'miss' });
+  const stung = now.stings > seen.stings;
+  if (stung) events.push({ type: 'sting' });
+  if (seen.phase === 'casting' && now.phase === 'returning' && !now.caught.length && !sprayed && !stung) events.push({ type: 'miss' });
   // A boot lands too, and pays nothing.
   if (seen.phase === 'returning' && now.phase === 'ready' && seen.caught.length) {
     events.push({ type: 'landed', fish: seen.caught, value: now.score - seen.score, streak: game.streak });
