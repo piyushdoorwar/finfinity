@@ -149,16 +149,26 @@ test('V11 only a portrait phone is told to turn sideways', async ({ page, isMobi
 test('a full round of aimed casts scores and ends without errors', async ({ page }) => {
   const errors = await open(page, 'seed=2&duration=12');
   for (let i = 0; i < 40 && (await state(page)).status === 'playing'; i++) {
-    const game = await state(page);
-    if (game.line.phase === 'ready') {
-      // Click where a minnow will be when the hook gets there.
+    // Aim and cast inside the page: on a slow machine a driven click lands after the fish has gone.
+    await page.evaluate(() => {
+      const game = (window as any).__finfinity.snapshot();
       const fish = game.fish.find((f: any) => f.kind === 'small' && f.x > 120 && f.x < 680);
-      if (fish) {
-        const seconds = Math.hypot(fish.x - 400, fish.y - 95) / 600;
-        const point = await at(page, fish.x + fish.vx * seconds, fish.y);
-        await page.mouse.click(point.x, point.y);
-      }
-    }
+      if (game.line.phase !== 'ready' || !fish) return;
+      // Where the minnow will be when the hook gets there.
+      const seconds = Math.hypot(fish.x - 400, fish.y - 95) / 600;
+      const canvas = document.querySelector('canvas')!;
+      const box = canvas.getBoundingClientRect();
+      const event = {
+        bubbles: true,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        button: 0,
+        clientX: box.x + ((fish.x + fish.vx * seconds) / 800) * box.width,
+        clientY: box.y + (fish.y / 600) * box.height,
+      };
+      for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(new PointerEvent(type, event));
+    });
     await page.waitForTimeout(300);
   }
   await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: 15_000 });
