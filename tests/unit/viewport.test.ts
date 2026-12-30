@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toWorld } from '../../src/game/view/viewport';
+import { layoutFor, toWorld } from '../../src/game/view/viewport';
 
 describe('viewport', () => {
   it('K1 keeps the play area whole and centred in a wide or a tall window', () => {
@@ -8,5 +8,10 @@ describe('viewport', () => {
     }
     expect(toWorld(1600, 600, 400, 0)).toEqual({ x: 0, y: 0 });
     expect(toWorld(800, 1200, 800, 900)).toEqual({ x: 800, y: 600 });
+  });
+
+  it('U2 gives a tall window the tall lake, filling its width', () => {
+    expect([layoutFor(412, 839), layoutFor(1280, 720)]).toEqual(['tall', 'wide']);
+    expect(toWorld(440, 900, 0, 900, { width: 440, height: 900 })).toEqual({ x: 0, y: 900 });
   });
 });

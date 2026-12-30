@@ -21,7 +21,7 @@ export class FishSprite {
     this.root = scene.add.container(0, 0, this.slices).setDepth(3);
   }
 
-  update(seconds: number, x: number, y: number, heading: 1 | -1, speed: number, hooked: boolean, calm: boolean, startled: number, tilt: number) {
+  update(seconds: number, x: number, y: number, heading: 1 | -1, speed: number, hooked: boolean, calm: boolean, startled: number, tilt: number, noseTo?: number) {
     const { length, height } = sizeOf(this.species);
     this.phase += seconds * tailRate(speed, hooked) * (1 + startled);
     this.facing = turnTowards(this.facing, heading, seconds);
@@ -39,7 +39,9 @@ export class FishSprite {
     // Squash and stretch with each thrash, keeping the volume.
     const stretch = hooked && !calm ? 1 + Math.sin(this.phase * 2) * 0.07 : 1;
     this.root.setScale(flip * stretch, 1 / stretch);
-    this.root.rotation = hooked ? -Math.sign(flip) * 1.15 + (calm ? 0 : Math.sin(this.phase * 0.5) * 0.18) : tilt * Math.sign(flip);
+    // On the spinner the nose stays at the hook, whichever way the body hangs.
+    if (noseTo !== undefined) this.root.rotation = noseTo - (flip > 0 ? 0 : Math.PI);
+    else this.root.rotation = hooked ? -Math.sign(flip) * 1.15 + (calm ? 0 : Math.sin(this.phase * 0.5) * 0.18) : tilt * Math.sign(flip);
   }
 
   destroy() {

@@ -3,8 +3,6 @@ import { WATER_Y, WORLD } from '../rules/config';
 import { blob, fill, line, scatter } from './species';
 import { BLEED } from './viewport';
 
-const LEFT = -BLEED.x;
-const RIGHT = WORLD.width + BLEED.x;
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -15,8 +13,11 @@ const gradient = (c: Ctx, y0: number, y1: number, ...stops: string[]) => {
 };
 
 /** A mountain side with a jagged crest, shaded gullies and, lower down, pine trees. */
-function ridge(c: Ctx, seed: number, crest: [number, number][], colours: [string, string], trees: number) {
+function ridge(c: Ctx, width: number, seed: number, crest800: [number, number][], colours: [string, string], trees: number) {
   const r = scatter(seed);
+  const LEFT = -BLEED.x;
+  const RIGHT = width + BLEED.x;
+  const crest = crest800.map(([x, y]): [number, number] => [(x * width) / WORLD.width, y]);
   const points: [number, number][] = [];
   for (let i = 0; i < crest.length - 1; i++) {
     const [x0, y0] = crest[i];
@@ -26,8 +27,8 @@ function ridge(c: Ctx, seed: number, crest: [number, number][], colours: [string
   points.push(crest.at(-1)!);
   // Beyond the play area the slopes roll on, mirrored from the middle.
   const side = points.filter((_, i) => i % 3 === 0);
-  const before = side.filter(([x]) => x > 0 && x <= BLEED.x).map(([x, y]): [number, number] => [-x, y]).reverse();
-  const after = side.filter(([x]) => x < WORLD.width && x >= WORLD.width - BLEED.x).map(([x, y]): [number, number] => [2 * WORLD.width - x, y]).reverse();
+  const before = side.filter(([x]) => x > 0 && x <= Math.min(BLEED.x, width)).map(([x, y]): [number, number] => [-x, y]).reverse();
+  const after = side.filter(([x]) => x < width && x >= Math.max(0, width - BLEED.x)).map(([x, y]): [number, number] => [2 * width - x, y]).reverse();
   points.unshift(...before);
   points.push(...after);
   const d = `M${LEFT} ${WATER_Y} ${points.map(([x, y]) => `L${x} ${y}`).join(' ')} L${RIGHT} ${WATER_Y} Z`;
@@ -48,7 +49,9 @@ function ridge(c: Ctx, seed: number, crest: [number, number][], colours: [string
   c.restore();
 }
 
-export function paintSky(c: Ctx) {
+export function paintSky(c: Ctx, width: number = WORLD.width) {
+  const LEFT = -BLEED.x;
+  const RIGHT = width + BLEED.x;
   c.fillStyle = gradient(c, 0, WATER_Y, '#1f63b8', '#5ea6e2', '#cfeafc');
   c.fillRect(LEFT, -BLEED.top, RIGHT - LEFT, WATER_Y + BLEED.top);
   const r = scatter(3);
@@ -58,10 +61,13 @@ export function paintSky(c: Ctx) {
     const y = 46 - r() * r() * 420;
     blob(c, x, y, 20 + r() * 50, 0.8 + r() * 2, `rgba(255,255,255,${0.08 + r() * 0.2})`, -0.12);
   }
-  ridge(c, 11, [[0, 66], [110, 50], [230, 76], [330, 52], [420, 44], [520, 70], [640, 56], [800, 60]], ['#7fa6c8', '#b4d0e2'], 0);
-  ridge(c, 29, [[0, 26], [70, 34], [190, 72], [300, 94], [430, 92], [540, 66], [690, 30], [800, 42]], ['#24563f', '#4f8a5a'], 130);
-  ridge(c, 47, [[0, 84], [140, 92], [260, 82], [380, 102], [500, 90], [620, 94], [720, 80], [800, 90]], ['#63a24a', '#3d7a3a'], 190);
+  ridge(c, width, 11, [[0, 66], [110, 50], [230, 76], [330, 52], [420, 44], [520, 70], [640, 56], [800, 60]], ['#7fa6c8', '#b4d0e2'], 0);
+  ridge(c, width, 29, [[0, 26], [70, 34], [190, 72], [300, 94], [430, 92], [540, 66], [690, 30], [800, 42]], ['#24563f', '#4f8a5a'], 130);
+  ridge(c, width, 47, [[0, 84], [140, 92], [260, 82], [380, 102], [500, 90], [620, 94], [720, 80], [800, 90]], ['#63a24a', '#3d7a3a'], 190);
+  c.save();
+  c.scale(width / WORLD.width, 1);
   line(c, 'M20 108 C90 96 120 104 150 98 C176 93 196 100 214 95 M560 104 C600 96 626 104 660 94', 'rgba(236,222,186,0.8)', 1.6);
+  c.restore();
 }
 
 /** A branching coral: each limb splits into two or three shorter ones. */
@@ -128,8 +134,12 @@ export function starfish(c: Ctx, x: number, y: number, size: number, turn: numbe
   c.restore();
 }
 
-export function paintDeep(c: Ctx) {
-  const floor = WORLD.height - WATER_Y;
+export function paintDeep(c: Ctx, width: number = WORLD.width, height: number = WORLD.height) {
+  const LEFT = -BLEED.x;
+  const RIGHT = width + BLEED.x;
+  /** Places something drawn for the wide lake at the same spot across this one. */
+  const at = (x: number) => (x * width) / WORLD.width;
+  const floor = height - WATER_Y;
   const bottom = floor + BLEED.bottom;
   c.fillStyle = gradient(c, 0, floor, '#2fb8c8', '#137c9e', '#0a527a', '#062c4c');
   c.fillRect(LEFT, 0, RIGHT - LEFT, bottom);
@@ -137,14 +147,14 @@ export function paintDeep(c: Ctx) {
   // A distant reef, lost in the blue.
   for (const [base, spread, colour] of [[floor - 66, 90, 'rgba(10,66,98,0.45)'], [floor - 40, 60, 'rgba(8,52,78,0.6)']] as const) {
     for (let x = LEFT; x < RIGHT; x += 22) {
-      const slope = Math.min(1.3, Math.abs(x - 400) / 400);
+      const slope = Math.min(1.3, Math.abs(x - width / 2) / (width / 2));
       blob(c, x, base - slope * spread * r() + 26, 18 + r() * 24, 12 + r() * 30 * slope + r() * 8, colour);
     }
     c.fillStyle = colour;
     c.fillRect(LEFT, base + 26, RIGHT - LEFT, floor - base);
   }
   // Pale sand with ripples of light.
-  const sand = `M${LEFT} ${bottom} L${LEFT} ${floor - 30} C-380 ${floor - 14} -180 ${floor - 52} 0 ${floor - 30} C120 ${floor - 46} 220 ${floor - 20} 360 ${floor - 28} C500 ${floor - 36} 620 ${floor - 18} 800 ${floor - 38} C980 ${floor - 20} 1180 ${floor - 50} ${RIGHT} ${floor - 26} L${RIGHT} ${bottom} Z`;
+  const sand = `M${LEFT} ${bottom} L${LEFT} ${floor - 30} C-380 ${floor - 14} -180 ${floor - 52} 0 ${floor - 30} C${at(120)} ${floor - 46} ${at(220)} ${floor - 20} ${at(360)} ${floor - 28} C${at(500)} ${floor - 36} ${at(620)} ${floor - 18} ${width} ${floor - 38} C${width + 180} ${floor - 20} ${width + 380} ${floor - 50} ${RIGHT} ${floor - 26} L${RIGHT} ${bottom} Z`;
   fill(c, sand, gradient(c, floor - 44, floor + 60, '#b9d3cc', '#8da59e', '#3c525c'));
   c.save();
   c.clip(new Path2D(sand));
@@ -158,7 +168,7 @@ export function paintDeep(c: Ctx) {
 
   // Rock and coral walls just outside the play area, and more beyond them.
   for (const side of [-1, 1]) {
-    const edge = side < 0 ? 0 : WORLD.width;
+    const edge = side < 0 ? 0 : width;
     for (const [out, up, size, seed] of [[34, -8, 70, 31], [150, -4, 92, 33], [300, -10, 66, 35], [430, -2, 100, 37]] as const) {
       rock(c, edge + side * out, floor + up, size, seed + side);
       branches(c, edge + side * (out - 20), floor - size * 0.6, 20, -1.57 - side * 0.2, 8, out % 4 ? '#c24c8a' : '#d06a2c', '#ffd0a0', r, 3);
@@ -167,22 +177,22 @@ export function paintDeep(c: Ctx) {
   }
 
   // The reef: banks at both sides, a few pieces in the open.
-  rock(c, 40, floor - 4, 62, 5);
-  rock(c, 760, floor - 6, 70, 8);
-  rock(c, 640, floor - 3, 30, 12);
-  rock(c, 238, floor - 2, 26, 19);
-  branches(c, 30, floor - 38, 18, -1.7, 7, '#c99a3c', '#f4dd8a', r, 3);
-  branches(c, 84, floor - 14, 13, -1.4, 5, '#c24c8a', '#ffb3dc', r, 3);
-  branches(c, 772, floor - 42, 20, -1.5, 7, '#d06a2c', '#ffc27a', r, 3);
-  branches(c, 712, floor - 14, 12, -1.8, 5, '#8c5cc8', '#d9bcff', r, 3);
-  branches(c, 236, floor - 18, 9, -1.55, 4, '#c8b25a', '#fff0ac', r, 3);
-  head(c, 66, floor - 30, 24, 17, '#8a4a2c', '#d08a56', r);
-  head(c, 742, floor - 36, 30, 20, '#8e2c58', '#e4719c', r);
-  head(c, 650, floor - 26, 20, 13, '#6e5a2a', '#c4aa5c', r);
-  head(c, 130, floor - 12, 18, 10, '#35685c', '#76bca2', r);
-  starfish(c, 528, floor - 12, 17, -0.3, false);
-  starfish(c, 188, floor - 10, 14, 0.5, true);
-  starfish(c, 752, floor - 56, 12, 0.9, true);
+  rock(c, at(40), floor - 4, 62, 5);
+  rock(c, at(760), floor - 6, 70, 8);
+  rock(c, at(640), floor - 3, 30, 12);
+  rock(c, at(238), floor - 2, 26, 19);
+  branches(c, at(30), floor - 38, 18, -1.7, 7, '#c99a3c', '#f4dd8a', r, 3);
+  branches(c, at(84), floor - 14, 13, -1.4, 5, '#c24c8a', '#ffb3dc', r, 3);
+  branches(c, at(772), floor - 42, 20, -1.5, 7, '#d06a2c', '#ffc27a', r, 3);
+  branches(c, at(712), floor - 14, 12, -1.8, 5, '#8c5cc8', '#d9bcff', r, 3);
+  branches(c, at(236), floor - 18, 9, -1.55, 4, '#c8b25a', '#fff0ac', r, 3);
+  head(c, at(66), floor - 30, 24, 17, '#8a4a2c', '#d08a56', r);
+  head(c, at(742), floor - 36, 30, 20, '#8e2c58', '#e4719c', r);
+  head(c, at(650), floor - 26, 20, 13, '#6e5a2a', '#c4aa5c', r);
+  head(c, at(130), floor - 12, 18, 10, '#35685c', '#76bca2', r);
+  starfish(c, at(528), floor - 12, 17, -0.3, false);
+  starfish(c, at(188), floor - 10, 14, 0.5, true);
+  starfish(c, at(752), floor - 56, 12, 0.9, true);
 }
 
 export const BOAT = { width: 176, height: 66, waterline: 46 };
@@ -351,25 +361,92 @@ export function paintTurtle(c: Ctx) {
   flipper('M14 34 C6 32 2 36 1 40 C8 42 14 40 18 37 Z');
 }
 
-/** Sea anemone, drawn every frame so its arms drift. */
+/** Sea anemone, drawn every frame: a low foot and a dome of round-tipped arms that sway. */
 export function paintAnemone(c: Ctx, x: number, y: number, size: number, time: number) {
-  const trunk = `M${x - size * 0.34} ${y} C${x - size * 0.24} ${y - size * 0.2} ${x - size * 0.26} ${y - size * 0.45} ${x - size * 0.42} ${y - size * 0.62} L${x + size * 0.42} ${y - size * 0.62} C${x + size * 0.26} ${y - size * 0.45} ${x + size * 0.24} ${y - size * 0.2} ${x + size * 0.34} ${y} Z`;
-  fill(c, trunk, gradient(c, y - size * 0.62, y, '#e0602c', '#8e2014'));
+  const foot = `M${x - size * 0.5} ${y} C${x - size * 0.42} ${y - size * 0.34} ${x + size * 0.42} ${y - size * 0.34} ${x + size * 0.5} ${y} Z`;
+  fill(c, foot, gradient(c, y - size * 0.3, y, '#c0567e', '#5e1f48'));
   c.lineCap = 'round';
-  for (let i = 0; i < 34; i++) {
-    const t = i / 33 - 0.5;
-    const back = i % 2 === 0;
-    const rootX = x + t * size * 0.8;
-    const rootY = y - size * (back ? 0.66 : 0.58);
-    const sway = Math.sin(time * 1.4 + i * 1.7) * size * 0.09;
-    const endX = rootX + t * size * 1.1 + sway;
-    const endY = rootY + (Math.abs(t) * 1.1 - 0.16) * size + Math.cos(time * 1.1 + i) * size * 0.05;
-    c.strokeStyle = back ? '#d9b4d8' : '#fbeef4';
-    c.lineWidth = size * 0.05;
-    c.beginPath();
-    c.moveTo(rootX, rootY);
-    c.bezierCurveTo(rootX + t * size * 0.2, rootY - size * 0.45, endX - sway, rootY - size * 0.4, endX, endY);
-    c.stroke();
-    blob(c, endX, endY, size * 0.032, size * 0.032, '#ffffff');
+  // Back row first, so the front arms overlap it.
+  for (const [count, length, width, shade, tip, lift] of [
+    [13, 0.86, 0.1, '#8d4f9e', '#d9a6e6', 0.2],
+    [11, 0.7, 0.11, '#c2649f', '#ffc4e2', 0.16],
+    [8, 0.46, 0.11, '#e58bb4', '#ffe0ee', 0.1],
+  ] as const) {
+    for (let i = 0; i < count; i++) {
+      const t = i / (count - 1) - 0.5;
+      const angle = -Math.PI / 2 + t * 2.5 + Math.sin(time * 1.3 + i * 1.9 + count) * 0.14;
+      const reach = size * length * (0.85 + 0.15 * Math.sin(i * 5.3 + count));
+      const rootX = x + t * size * 0.6;
+      const rootY = y - size * lift;
+      const endX = rootX + Math.cos(angle) * reach;
+      const endY = rootY + Math.sin(angle) * reach;
+      const bend = Math.sin(time * 1.1 + i * 2.7) * size * 0.1;
+      // Tapered by drawing the arm in ever thinner, longer strokes.
+      for (const [part, thick] of [[0.45, 1.35], [0.75, 1], [1, 0.62]] as const) {
+        c.strokeStyle = shade;
+        c.lineWidth = size * width * thick;
+        c.beginPath();
+        c.moveTo(rootX, rootY);
+        c.quadraticCurveTo(
+          rootX + ((endX - rootX) * part) / 2 + bend,
+          rootY + ((endY - rootY) * part) / 2 - size * 0.08,
+          rootX + (endX - rootX) * part + bend * part * part * 0.6,
+          rootY + (endY - rootY) * part,
+        );
+        c.stroke();
+      }
+      blob(c, endX + bend * 0.6, endY, size * width * 0.55, size * width * 0.55, tip);
+    }
+  }
+}
+
+export const OCTOPUS_ART = { width: 76, height: 68 };
+
+/** An octopus facing right, its arms curling. Painted every frame it is on screen. */
+export function paintOctopus(c: Ctx, time = 0) {
+  c.lineCap = 'round';
+  for (let i = 0; i < 8; i++) {
+    const t = i / 7 - 0.5;
+    const back = i % 2 === 1;
+    const wave = Math.sin(time * 5 + i * 1.4) * 6;
+    const x = 38 + t * 30;
+    const endX = 38 + t * 68 + wave * 0.6 - 4;
+    const endY = 60 - Math.abs(t) * 12 + Math.cos(time * 4 + i) * 3;
+    for (const [part, thick] of [[0.5, 8], [0.78, 5.5], [1, 3]] as const) {
+      c.strokeStyle = back ? '#a8361f' : '#de5630';
+      c.lineWidth = thick;
+      c.beginPath();
+      c.moveTo(x, 36);
+      c.bezierCurveTo(x + wave * part, 36 + 18 * part, x + (endX - x) * part, 36 + (endY - 30) * part, x + (endX - x) * part, 36 + (endY - 36) * part);
+      c.stroke();
+    }
+    if (!back) for (let k = 1; k <= 3; k++) blob(c, x + ((endX - x) * k * k) / 11, 36 + ((endY - 36) * k) / 3.6, 1.3, 1.3, '#ffc2a8');
+  }
+  fill(c, 'M18 34 C12 12 26 2 40 2 C58 2 66 18 60 34 C56 44 24 44 18 34 Z', gradient(c, 2, 42, '#ff8a55', '#d24424'), '#7a1f10', 1.4);
+  blob(c, 30, 12, 8, 4.5, 'rgba(255,220,200,0.45)', -0.4);
+  for (const x of [38, 52]) {
+    blob(c, x, 26, 5.6, 6.4, '#ffffff');
+    blob(c, x + 1.6, 27, 3, 3.6, '#1a1210');
+    blob(c, x + 2.6, 25.5, 1, 1, '#ffffff');
+  }
+}
+
+export const INK_ART = 250;
+
+/** A cloud of ink: dense in the middle, ragged at the edge. */
+export function paintInk(c: Ctx) {
+  const r = scatter(77);
+  const puff = (x: number, y: number, radius: number, alpha: number) => {
+    const g = c.createRadialGradient(x, y, 0, x, y, radius);
+    g.addColorStop(0, `rgba(12,8,28,${alpha})`);
+    g.addColorStop(0.65, `rgba(20,12,40,${alpha * 0.85})`);
+    g.addColorStop(1, 'rgba(30,18,56,0)');
+    blob(c, x, y, radius, radius, g);
+  };
+  puff(125, 125, 120, 0.96);
+  for (let i = 0; i < 60; i++) {
+    const a = r() * Math.PI * 2;
+    const d = 30 + r() * 68;
+    puff(125 + Math.cos(a) * d, 125 + Math.sin(a) * d, 16 + r() * 24, 0.55 + r() * 0.4);
   }
 }

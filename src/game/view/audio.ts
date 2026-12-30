@@ -67,6 +67,9 @@ export function createAudio() {
       if (event.type === 'cast') tone(900, 280, 0.18, 0.08, 'triangle');
       else if (event.type === 'splash') noise(0.3, 0.25, 1800);
       else if (event.type === 'hit') tone(220, 110, 0.14, 0.2, 'square');
+      // Higher and louder as the time runs out.
+      else if (event.type === 'tick') tone(event.left > 5 ? 880 : event.left > 3 ? 1175 : 1568, event.left > 5 ? 880 : event.left > 3 ? 1175 : 1568, 0.07, event.left > 5 ? 0.09 : 0.14, 'square');
+      else if (event.type === 'ink') noise(0.6, 0.3, 500);
       else if (event.type === 'miss') tone(200, 150, 0.12, 0.05);
       else if (event.type === 'landed') {
         if (event.fish[0]?.kind === 'boot') tone(180, 80, 0.3, 0.15, 'sawtooth');

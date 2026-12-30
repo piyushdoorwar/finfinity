@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
 import type { Pic } from '../game/rules/levels';
-import { BOOT, HOOK, paintBoot, paintHook, paintPearl, paintTurtle, PEARL, TURTLE } from '../game/view/scenery';
+import { OCTOPUS_ART, paintOctopus, BOOT, HOOK, paintBoot, paintHook, paintPearl, paintTurtle, PEARL, TURTLE } from '../game/view/scenery';
 import { LOOKS, paintSpecies, type Species } from '../game/view/species';
 
-const THINGS = { hook: [HOOK, paintHook], pearl: [PEARL, paintPearl], boot: [BOOT, paintBoot], turtle: [TURTLE, paintTurtle] } as const;
+const THINGS = { hook: [HOOK, paintHook], pearl: [PEARL, paintPearl], boot: [BOOT, paintBoot], turtle: [TURTLE, paintTurtle], octopus: [OCTOPUS_ART, paintOctopus] } as const;
 const WIDTH = 68;
 const HEIGHT = 46;
 

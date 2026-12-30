@@ -27,7 +27,8 @@ export function App({ session, audio }: { session: Session; audio: Audio }) {
       cancelled = true;
       stop?.();
     };
-  }, [session, audio]);
+    // Each shape of lake is painted afresh.
+  }, [session, audio, hud.layout]);
 
   const over = hud.status !== 'playing';
   const act = (run: () => void) => (event: MouseEvent<HTMLButtonElement>) => {
@@ -146,7 +147,6 @@ export function App({ session, audio }: { session: Session; audio: Audio }) {
             {hud.status === 'failed' && hud.level > 0 && <button className="link" onClick={act(() => session.newRun())}>New game</button>}
           </div>
         )}
-      <p className="rotate">Turn your phone sideways for a bigger view.</p>
       {intro && <Intro onDone={() => setIntro(false)} />}
     </main>
   );

@@ -11,8 +11,9 @@ describe('balance', () => {
     expect(passed[2]).toBeLessThan(0.02);
   });
 
-  it('B2 lets a careful player finish a run without buying anything', () => {
+  it('H2 lets a careful player finish a run in either lake without buying anything', () => {
     expect(runs(careful).at(-1)).toBeGreaterThan(0.8);
+    expect(runs(careful, 200, 'tall').at(-1), 'tall lake').toBeGreaterThan(0.8);
   });
 
   it('B3 makes every power-up worth its price to someone still learning', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from '../../src/game/rules/game';
 import { bodyWave, lineCurve, spring, tailRate, turnTowards } from '../../src/game/view/motion';
-import { detect, watch } from '../../src/game/view/events';
+import { countdownBeat, detect, watch } from '../../src/game/view/events';
 import { STEP, WATER_Y } from '../../src/game/rules/config';
 import { aimAt, cast, step } from '../../src/game/rules/game';
 import type { Game } from '../../src/game/rules/types';
@@ -56,7 +56,7 @@ describe('events', () => {
     for (let i = 0; i < Math.round(seconds / STEP); i++) {
       step(game);
       const result = detect(seen, game);
-      events.push(...result.events.map((e) => e.type));
+      events.push(...result.events.map((e) => e.type).filter((type) => type !== 'tick'));
       seen = result.seen;
     }
     return events;
@@ -87,5 +87,16 @@ describe('events', () => {
     game.score = game.quota;
     expect(detect(before, game).events.map((e) => e.type)).toEqual(['quota']);
     expect(play(game, 2)).toEqual(['end']);
+  });
+});
+
+describe('countdown', () => {
+  it('S1 ticks once a second from 10, then faster', () => {
+    const beats = (from: number, to: number) => countdownBeat(to) - countdownBeat(from);
+    expect(countdownBeat(10.5)).toBe(0);
+    expect(countdownBeat(10)).toBe(1);
+    expect(beats(10, 5.01)).toBe(4);
+    expect(beats(5.01, 3.01)).toBe(4);
+    expect(beats(3, 0.01)).toBe(11);
   });
 });

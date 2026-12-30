@@ -1,13 +1,13 @@
 import * as Phaser from 'phaser';
-import { FISH, ORIGIN, WATER_Y, WORLD } from '../rules/config';
+import { FISH, INK, TWIN, WATER_Y } from '../rules/config';
 import { guideEnd } from '../rules/guide';
-import { hookPoints } from '../rules/game';
+import { hookPoints, originOf } from '../rules/game';
 import type { Fish, Game } from '../rules/types';
 import { bindInput } from '../input';
 import type { Session } from '../session';
 import { BLEED, fitZoom } from '../view/viewport';
 import { BACK_RES, createArt, RES, speciesOf, STRIPS, textureOf } from '../view/art';
-import { BOAT, HOOK, paintAnemone, WEEDS, type Weed } from '../view/scenery';
+import { BOAT, HOOK, INK_ART, OCTOPUS_ART, paintAnemone, paintOctopus, WEEDS, type Weed } from '../view/scenery';
 import type { Audio } from '../view/audio';
 import { detect, watch, type GameEvent, type Seen } from '../view/events';
 import { FishSprite } from '../view/fish';
@@ -52,6 +52,12 @@ class ExpeditionScene extends Phaser.Scene {
   private turtle!: Phaser.GameObjects.Image;
   private anemones!: Phaser.Textures.CanvasTexture;
   private redraw = 0;
+  private octopus!: Phaser.GameObjects.Image;
+  private octopusArt!: Phaser.Textures.CanvasTexture;
+  private clouds: Phaser.GameObjects.Image[] = [];
+  /** The size of the lake this renderer painted. */
+  private lake!: { width: number; height: number };
+  private origin!: Point;
   private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(private session: Session, private stage: HTMLElement, private audio: Audio) {
@@ -59,22 +65,27 @@ class ExpeditionScene extends Phaser.Scene {
   }
 
   create() {
-    createArt(this);
+    const { width, height } = this.session.game;
+    this.lake = { width, height };
+    this.origin = originOf(this.session.game);
+    createArt(this, this.lake);
+    this.octopusArt = this.textures.createCanvas('octopus', OCTOPUS_ART.width * RES, OCTOPUS_ART.height * RES)!;
+    this.octopus = this.add.image(0, 0, 'octopus').setScale(1 / RES).setDepth(3.5).setVisible(false);
     this.frame();
     this.scale.on('resize', this.frame, this);
     this.add.image(-BLEED.x, -BLEED.top, 'sky').setOrigin(0).setScale(1 / BACK_RES);
     this.add.image(-BLEED.x, WATER_Y, 'deep').setOrigin(0).setScale(1 / BACK_RES);
     this.behind = this.add.graphics().setDepth(1);
-    this.boat = this.add.image(ORIGIN.x - 6, WATER_Y, 'boat').setOrigin(0.5, BOAT.waterline / BOAT.height).setScale(1 / RES).setDepth(5);
-    this.fisher = this.add.image(ORIGIN.x - 28, WATER_Y, 'fisher').setOrigin(0.5, 1).setScale(1 / RES).setDepth(4);
+    this.boat = this.add.image(this.origin.x - 6, WATER_Y, 'boat').setOrigin(0.5, BOAT.waterline / BOAT.height).setScale(1 / RES).setDepth(5);
+    this.fisher = this.add.image(this.origin.x - 28, WATER_Y, 'fisher').setOrigin(0.5, 1).setScale(1 / RES).setDepth(4);
     this.rig = this.add.graphics().setDepth(6);
     this.hooks = [0, 1].map(() => this.add.image(0, 0, 'hook').setOrigin(0.4, HOOK.bendY / HOOK.height).setScale(1 / RES).setDepth(6.5));
     this.plant();
     this.front = this.add.graphics().setDepth(7);
     for (let i = 0; i < 26; i++) {
       this.bubbles.push({
-        x: Math.random() * WORLD.width,
-        y: WATER_Y + Math.random() * (WORLD.height - WATER_Y),
+        x: Math.random() * this.lake.width,
+        y: WATER_Y + Math.random() * (this.lake.height - WATER_Y),
         size: 1 + Math.random() * 2.6,
         speed: 8 + Math.random() * 22,
       });
@@ -87,7 +98,7 @@ class ExpeditionScene extends Phaser.Scene {
   /** Keeps the play area as large as fits, in the middle of whatever shape the window is. */
   private frame() {
     const { width, height } = this.scale;
-    this.cameras.main.setSize(width, height).setZoom(fitZoom(width, height)).centerOn(WORLD.width / 2, WORLD.height / 2);
+    this.cameras.main.setSize(width, height).setZoom(fitZoom(width, height, this.lake)).centerOn(this.lake.width / 2, this.lake.height / 2);
   }
 
   /** Scenery that moves. It sits behind the fish and cannot be caught. */
@@ -100,16 +111,20 @@ class ExpeditionScene extends Phaser.Scene {
       ['kelp', -14, 1.5], ['kelp', -52, 1.15], ['eelgrass', -120, 1.2], ['kelp', -230, 1.3], ['branching', -330, 1.1], ['kelp', -450, 1.6],
       ['kelp', 816, 1.45], ['kelp', 858, 1.1], ['eelgrass', 930, 1.25], ['kelp', 1040, 1.35], ['branching', 1140, 1.1], ['kelp', 1260, 1.6],
     ];
-    beds.forEach(([weed, x, scale], n) => {
+    const across = this.lake.width / 800;
+    const floor = this.lake.height;
+    beds.forEach(([weed, at, scale], n) => {
+      // Inner beds spread across the lake; the curtains stay just outside its sides.
+      const x = at < 0 ? at : at > 800 ? at - 800 + this.lake.width : at * across;
       const { height } = WEEDS[weed];
       const strips = Array.from({ length: STRIPS }, (_, i) => {
-        const y = WORLD.height - 6 - height * scale * (1 - i / STRIPS);
+        const y = floor - 6 - height * scale * (1 - i / STRIPS);
         return this.add.image(x, y, weed, i).setOrigin(0.5, 0).setScale(scale / RES).setDepth(1.5);
       });
       this.weeds.push({ strips, x, phase: n * 1.3 });
     });
-    this.anemones = this.textures.createCanvas('anemones', WORLD.width * RES, 100 * RES)!;
-    this.add.image(0, WORLD.height - 100, 'anemones').setOrigin(0).setScale(1 / RES).setDepth(1.6);
+    this.anemones = this.textures.createCanvas('anemones', this.lake.width * RES, 100 * RES)!;
+    this.add.image(0, floor - 100, 'anemones').setOrigin(0).setScale(1 / RES).setDepth(1.6);
   }
 
   private drawScenery(seconds: number) {
@@ -121,7 +136,7 @@ class ExpeditionScene extends Phaser.Scene {
       });
     }
     // It crosses now and then, left to right.
-    const x = ((t * 17 + 700) % (WORLD.width + 2 * BLEED.x)) - BLEED.x;
+    const x = ((t * 17 + 700) % (this.lake.width + 2 * BLEED.x)) - BLEED.x;
     this.turtle.setPosition(x, 250 + Math.sin(t * 0.5) * 26).setRotation(Math.sin(t * 1.6) * 0.07);
     // Twenty redraws a second are plenty for drifting arms.
     this.redraw -= seconds;
@@ -129,9 +144,9 @@ class ExpeditionScene extends Phaser.Scene {
     this.redraw = 0.05;
     const c = this.anemones.context;
     c.setTransform(RES, 0, 0, RES, 0, 0);
-    c.clearRect(0, 0, WORLD.width, 100);
-    paintAnemone(c, 92, 90, 44, t);
-    paintAnemone(c, 668, 88, 34, t + 2);
+    c.clearRect(0, 0, this.lake.width, 100);
+    paintAnemone(c, this.lake.width * 0.12, 92, 52, t);
+    paintAnemone(c, this.lake.width * 0.84, 90, 40, t + 2);
     this.anemones.refresh();
   }
 
@@ -156,6 +171,7 @@ class ExpeditionScene extends Phaser.Scene {
     this.drawWater(seconds);
     this.drawScenery(seconds);
     this.drawFish(game, seconds);
+    this.drawOctopus(game);
     this.drawRig(game, seconds);
     this.drawParticles(seconds);
   }
@@ -169,6 +185,32 @@ class ExpeditionScene extends Phaser.Scene {
     this.things.clear();
     this.particles = [];
     this.cheer = 0;
+  }
+
+  private drawOctopus(game: Game) {
+    const { octopus } = game;
+    this.octopus.setVisible(octopus !== null);
+    if (octopus) {
+      const c = this.octopusArt.context;
+      c.setTransform(RES, 0, 0, RES, 0, 0);
+      c.clearRect(0, 0, OCTOPUS_ART.width, OCTOPUS_ART.height);
+      paintOctopus(c, this.time_);
+      this.octopusArt.refresh();
+      this.octopus.setPosition(octopus.x, octopus.y).setFlipX(octopus.vx < 0);
+    }
+    // The ink billows out, hangs, and thins away in its last moments.
+    game.ink.forEach((cloud, i) => {
+      const image = (this.clouds[i] ??= this.add.image(0, 0, 'ink').setDepth(4));
+      const age = INK.seconds - cloud.ticks / 60;
+      const spread = Math.min(1, 0.25 + age * 1.8);
+      image
+        .setVisible(true)
+        .setPosition(cloud.x, cloud.y)
+        .setScale((spread * INK.radius * 2.3) / (INK_ART * RES))
+        .setRotation(age * 0.12)
+        .setAlpha(Math.min(1, cloud.ticks / 90));
+    });
+    this.clouds.slice(game.ink.length).forEach((image) => image.setVisible(false));
   }
 
   private react(event: GameEvent, game: Game) {
@@ -185,29 +227,30 @@ class ExpeditionScene extends Phaser.Scene {
       this.bend.kick(-9);
     }
     if (event.type === 'hit') this.dip.kick(46);
-    if (event.type === 'miss' && game.line.y > WATER_Y) this.popup(x, Math.min(y, WORLD.height - 30), 'Miss', 20, '#cfe9f5');
+    if (event.type === 'ink') this.popup(x, Math.max(WATER_Y + 60, y - 40), 'Inked!', 30, '#d9c4ff');
+    if (event.type === 'miss' && game.line.y > WATER_Y) this.popup(x, Math.min(y, this.lake.height - 30), 'Miss', 20, '#cfe9f5');
     if (event.type === 'landed') {
       this.dip.kick(event.fish.some((f) => f.kind === 'large') ? 75 : 40);
       event.fish.forEach((fish, i) => this.time.delayedCall(i * 140, () => this.toCrate(fish)));
-      if (event.value === 0) this.popup(ORIGIN.x + 56, ORIGIN.y - 24, 'Just a boot', 24, '#d9c79a');
+      if (event.value === 0) this.popup(this.origin.x + 56, this.origin.y - 24, 'Just a boot', 24, '#d9c79a');
       else {
         this.cheer = 0.8;
-        this.burst(ORIGIN.x, ORIGIN.y, event.value > 80 ? 26 : 14, 0xffd84d, 150);
-        this.popup(ORIGIN.x + 56, ORIGIN.y - 24, `+${event.value}`, event.value > 80 ? 34 : 26);
-        if (event.streak > 1) this.popup(ORIGIN.x + 60, ORIGIN.y + 8, `${event.streak} in a row!`, 20, '#8ff7c8');
+        this.burst(this.origin.x, this.origin.y, event.value > 80 ? 26 : 14, 0xffd84d, 150);
+        this.popup(this.origin.x + 56, this.origin.y - 24, `+${event.value}`, event.value > 80 ? 34 : 26);
+        if (event.streak > 1) this.popup(this.origin.x + 60, this.origin.y + 8, `${event.streak} in a row!`, 20, '#8ff7c8');
       }
     }
     if (event.type === 'quota') {
-      this.popup(WORLD.width / 2, 210, 'Quota reached!', 40);
-      this.burst(WORLD.width / 2, 210, 40, 0x9ff0c8, 260);
+      this.popup(this.lake.width / 2, 210, 'Quota reached!', 40);
+      this.burst(this.lake.width / 2, 210, 40, 0x9ff0c8, 260);
     }
   }
 
   /** The catch arcs from the rod into the crate, then squashes as it lands. */
   private toCrate(fish: { id: number; kind: Fish['kind'] }) {
-    const image = this.add.image(ORIGIN.x, ORIGIN.y - 12, textureOf(fish)).setScale(0.8 / RES).setDepth(8);
+    const image = this.add.image(this.origin.x, this.origin.y - 12, textureOf(fish)).setScale(0.8 / RES).setDepth(8);
     const from = { x: image.x, y: image.y };
-    const to = { x: ORIGIN.x - 52, y: WATER_Y - 18 };
+    const to = { x: this.origin.x - 52, y: WATER_Y - 18 };
     this.tweens.addCounter({
       from: 0,
       to: 1,
@@ -258,7 +301,7 @@ class ExpeditionScene extends Phaser.Scene {
     const t = this.calm ? this.time_ * 0.25 : this.time_;
     // Clouds.
     for (const [offset, y, scale, speed] of [[60, 28, 1, 6], [330, 18, 0.7, 4], [590, 52, 0.55, 8], [-340, 40, 0.8, 5], [1050, 24, 0.9, 7]]) {
-      const x = ((offset + BLEED.x + t * speed) % (WORLD.width + 2 * BLEED.x)) - BLEED.x;
+      const x = ((offset + BLEED.x + t * speed) % (this.lake.width + 2 * BLEED.x)) - BLEED.x;
       g.fillStyle(0xffffff, 0.85);
       for (const [dx, dy, r] of [[-22, 4, 13], [-4, -4, 19], [18, 2, 15], [34, 7, 9]]) {
         g.fillEllipse(x + dx * scale, y + dy * scale, r * 2.4 * scale, r * 1.5 * scale);
@@ -270,7 +313,7 @@ class ExpeditionScene extends Phaser.Scene {
       const alpha = 0.055 + 0.025 * Math.sin(t * 0.8 + i * 2.3);
       // Stacked bands fade each ray out with depth.
       const bands = 14;
-      const at = (dx: number, lean: number, k: number) => new Phaser.Math.Vector2(x + dx - lean * k, WATER_Y + 430 * k);
+      const at = (dx: number, lean: number, k: number) => new Phaser.Math.Vector2(x + dx - lean * k, WATER_Y + this.lake.height * 0.72 * k);
       for (let band = 0; band < bands; band++) {
         const [top, bottom] = [band / bands, (band + 1) / bands];
         g.fillStyle(0xd8fff2, alpha * (1 - top) ** 1.4);
@@ -279,7 +322,7 @@ class ExpeditionScene extends Phaser.Scene {
     }
     // Caustic glints below the surface.
     for (let i = 0; i < 22; i++) {
-      const x = (i * 41 + Math.sin(t + i) * 14 + WORLD.width) % WORLD.width;
+      const x = (i * 41 + Math.sin(t + i) * 14 + this.lake.width) % this.lake.width;
       g.lineStyle(1.5, 0xe8fffb, 0.12 + 0.1 * Math.sin(t * 2 + i * 1.3));
       g.lineBetween(x - 9, WATER_Y + 10 + (i % 4) * 9, x + 9, WATER_Y + 12 + (i % 4) * 9);
     }
@@ -287,30 +330,30 @@ class ExpeditionScene extends Phaser.Scene {
     for (const b of this.bubbles) {
       b.y -= b.speed * seconds;
       if (b.y < WATER_Y + 6) {
-        b.y = WORLD.height - 10;
-        b.x = Math.random() * WORLD.width;
+        b.y = this.lake.height - 10;
+        b.x = Math.random() * this.lake.width;
       }
       const x = b.x + Math.sin(t * 2 + b.speed) * 3;
       g.lineStyle(0.8, 0xdffaff, 0.5).strokeCircle(x, b.y, b.size);
       g.fillStyle(0xffffff, 0.55).fillCircle(x - b.size * 0.3, b.y - b.size * 0.3, b.size * 0.25);
     }
     for (let i = 0; i < 40; i++) {
-      const x = (i * 97 + t * (3 + (i % 5))) % WORLD.width;
-      const y = WATER_Y + 20 + ((i * 53) % 450) + Math.sin(t * 0.7 + i) * 6;
+      const x = (i * 97 + t * (3 + (i % 5))) % this.lake.width;
+      const y = WATER_Y + 20 + ((i * 53) % (this.lake.height - 150)) + Math.sin(t * 0.7 + i) * 6;
       g.fillStyle(0xd9fff6, 0.25).fillCircle(x, y, 1);
     }
     // Surface.
     const surface: Phaser.Math.Vector2[] = [];
-    for (let x = -BLEED.x; x <= WORLD.width + BLEED.x; x += 10) surface.push(new Phaser.Math.Vector2(x, this.wave(x)));
+    for (let x = -BLEED.x; x <= this.lake.width + BLEED.x; x += 10) surface.push(new Phaser.Math.Vector2(x, this.wave(x)));
     g.fillStyle(0x35c4b4, 1);
-    g.fillPoints([...surface, new Phaser.Math.Vector2(WORLD.width + BLEED.x, WATER_Y + 8), new Phaser.Math.Vector2(-BLEED.x, WATER_Y + 8)], true);
+    g.fillPoints([...surface, new Phaser.Math.Vector2(this.lake.width + BLEED.x, WATER_Y + 8), new Phaser.Math.Vector2(-BLEED.x, WATER_Y + 8)], true);
     g.lineStyle(2.5, 0xf2ffff, 0.85).strokePoints(surface);
   }
 
   private drawFish(game: Game, seconds: number) {
     const alive = new Set<number>();
     const { line } = game;
-    const show = (fish: Fish, x: number, y: number, hooked: boolean) => {
+    const show = (fish: Fish, x: number, y: number, hooked: boolean, noseTo?: number) => {
       alive.add(fish.id);
       if (fish.kind === 'pearl' || fish.kind === 'boot') return this.drawThing(fish, x, y, hooked);
       const heading = fish.vx < 0 ? -1 : 1;
@@ -320,12 +363,19 @@ class ExpeditionScene extends Phaser.Scene {
       const near = line.phase === 'casting' ? Math.max(0, 1 - Math.hypot(line.x - x, line.y - y) / 130) : 0;
       // Nose follows the climb or dive.
       const tilt = FISH[fish.kind].dip ? Math.cos(game.tick / 60 * 1.7 + fish.id * 2) * 0.28 : 0;
-      sprite.update(seconds, x, y, heading, Math.abs(fish.vx), hooked, this.calm, near * 2, tilt);
+      sprite.update(seconds, x, y, heading, Math.abs(fish.vx), hooked, this.calm, near * 2, tilt, noseTo);
     };
     for (const fish of game.fish) show(fish, fish.x, fish.y, false);
     // The hook is in the mouth, so the body hangs below it.
     const points = hookPoints(game);
-    line.caught.forEach((fish, i) => fish && show(fish, points[i].x, points[i].y + FISH[fish.kind].radius, true));
+    line.caught.forEach((fish, i) => {
+      if (!fish) return;
+      const { x, y } = points[i];
+      const { radius } = FISH[fish.kind];
+      if (points.length === 1) return show(fish, x, y + radius, true);
+      const out = Math.atan2(y - line.y, x - line.x);
+      show(fish, x + Math.cos(out) * radius, y + Math.sin(out) * radius, true, out + Math.PI);
+    });
     for (const [id, sprite] of this.fish) {
       if (!alive.has(id)) {
         sprite.destroy();
@@ -360,12 +410,12 @@ class ExpeditionScene extends Phaser.Scene {
     const roll = Math.sin(this.time_ * 1.2) * (this.calm ? 0.008 : 0.03);
     const dip = this.dip.step(0, seconds);
     this.windUp = Math.max(0, this.windUp - seconds);
-    this.boat.setPosition(ORIGIN.x - 6, WATER_Y + bob + dip * 0.5).setRotation(roll + dip * 0.004);
+    this.boat.setPosition(this.origin.x - 6, WATER_Y + bob + dip * 0.5).setRotation(roll + dip * 0.004);
     // Squash on a heavy landing.
     this.boat.setScale((1 + dip * 0.006) / RES, (1 - dip * 0.006) / RES);
     const jump = this.cheer > 0 ? Math.abs(Math.sin(this.cheer * 12)) * 7 : 0;
     const seat = WATER_Y - 6 + bob + dip * 0.5 - jump;
-    this.fisher.setPosition(ORIGIN.x - 28, seat).setRotation(roll);
+    this.fisher.setPosition(this.origin.x - 28, seat).setRotation(roll);
 
     // The rod tip is the line's start in the rules; the bend only nudges what is drawn.
     const holding = line.caught.some(Boolean);
@@ -373,31 +423,23 @@ class ExpeditionScene extends Phaser.Scene {
     // A wind-up: the rod draws back before it whips forward.
     const draw = this.windUp / 0.16;
     const bend = this.bend.step(load, seconds);
-    const tip: Point = { x: ORIGIN.x + bend * 3 - draw * 26, y: ORIGIN.y - 24 + bend * 8 - draw * 10 };
-    const hand: Point = { x: ORIGIN.x - 16, y: seat - 14 };
+    const tip: Point = { x: this.origin.x + bend * 3 - draw * 26, y: this.origin.y - 24 + bend * 8 - draw * 10 };
+    const hand: Point = { x: this.origin.x - 16, y: seat - 14 };
     const g = this.rig.clear();
     const rod = lineCurve(hand, tip, -9 - bend * 3, 10).map((p) => new Phaser.Math.Vector2(p.x, p.y));
     g.lineStyle(3, 0x4a2a12).strokePoints(rod);
-    g.lineStyle(5, 0xc77f16).lineBetween(ORIGIN.x - 27, seat - 20, hand.x, hand.y);
+    g.lineStyle(5, 0xc77f16).lineBetween(this.origin.x - 27, seat - 20, hand.x, hand.y);
     g.fillStyle(0xe8b48c).fillCircle(hand.x, hand.y, 3.4);
     g.fillStyle(0x30363d).fillCircle(hand.x + 5, hand.y - 2, 3);
 
     const end: Point = line.phase === 'ready' ? { x: tip.x, y: WATER_Y - 6 + Math.sin(this.time_ * 3) * 1.5 } : { x: line.x, y: line.y };
     const sag = line.phase === 'casting' ? 14 : line.phase === 'returning' && !holding ? 5 : 0;
     g.lineStyle(1.4, 0xf5fbff, 0.95).strokePoints(lineCurve(tip, end, sag, 16).map((p) => new Phaser.Math.Vector2(p.x, p.y)));
-    // The hooks: at the boat when idle, else where the rules say they are.
     const twin = line.caught.length === 2;
-    const points = line.phase === 'ready' || line.phase === 'tangled'
-      ? (twin ? [{ x: end.x - 9, y: end.y + 8 }, { x: end.x + 9, y: end.y + 8 }] : [end])
-      : hookPoints(game);
-    this.hooks.forEach((hook, i) => {
-      const point = points[i];
-      hook.setVisible(point !== undefined && !line.caught[i]);
-      if (!point) return;
-      hook.setPosition(point.x, point.y).setFlipX(i === 1);
-      if (twin) g.lineStyle(1.6, 0xcfd8de, 0.95).lineBetween(end.x, end.y, point.x, point.y - (HOOK.bendY - 4));
-    });
-    if (twin) g.fillStyle(0xffc94a).fillCircle(end.x, end.y, 3.5);
+    if (!twin) {
+      this.hooks[1].setVisible(false);
+      this.hooks[0].setVisible(!line.caught[0]).setPosition(end.x, end.y).setRotation(0).setScale(1 / RES).setFlipX(false);
+    } else this.spinner(g, game, end);
 
     const f = this.front.clear();
     if (line.phase === 'tangled') {
@@ -405,7 +447,7 @@ class ExpeditionScene extends Phaser.Scene {
       const spin = this.time_ * 9;
       for (let i = 0; i < 8; i++) {
         const a = spin + (i / 8) * Math.PI * 2;
-        f.fillStyle(0xff8a73, i / 8).fillCircle(ORIGIN.x + Math.cos(a) * 14, WATER_Y + 26 + Math.sin(a) * 14, 3);
+        f.fillStyle(0xff8a73, i / 8).fillCircle(this.origin.x + Math.cos(a) * 14, WATER_Y + 26 + Math.sin(a) * 14, 3);
       }
     }
     // Bubbles trail a flying hook.
@@ -413,13 +455,40 @@ class ExpeditionScene extends Phaser.Scene {
       this.particles.push({ x: line.x, y: line.y, vx: (Math.random() - 0.5) * 20, vy: -20 - Math.random() * 30, age: 0, life: 0.5, size: 1 + Math.random() * 2, colour: 0xdffaff, gravity: -30 });
     }
     if (line.phase === 'ready' && game.status === 'playing') {
-      const to = guideEnd(game.aim);
+      const to = guideEnd(game.aim, this.origin);
       for (let i = 2; i <= 9; i++) {
         const k = (i + (this.time_ * 2) % 1) / 10;
         f.fillStyle(0xffffff, 0.95 - k * 0.7);
-        f.fillCircle(ORIGIN.x + (to.x - ORIGIN.x) * k, ORIGIN.y + (to.y - ORIGIN.y) * k, 3.2 - k * 1.4);
+        f.fillCircle(this.origin.x + (to.x - this.origin.x) * k, this.origin.y + (to.y - this.origin.y) * k, 3.2 - k * 1.4);
       }
     }
+  }
+
+  /** T1: two hooks on arms about a swivel, turned outwards, each trailing an arc. */
+  private spinner(g: Phaser.GameObjects.Graphics, game: Game, end: Point) {
+    const { line } = game;
+    const flying = line.phase === 'casting' || line.phase === 'returning';
+    const turn = flying ? game.tick / 60 * TWIN.spin : this.time_ * 3;
+    const centre = flying ? end : { x: end.x, y: end.y + 10 };
+    g.lineStyle(1.2, 0xffffff, 0.25).strokeCircle(centre.x, centre.y, TWIN.radius);
+    this.hooks.forEach((hook, i) => {
+      const angle = turn + i * Math.PI;
+      const tip = { x: centre.x + Math.cos(angle) * TWIN.radius, y: centre.y + Math.sin(angle) * TWIN.radius };
+      // The trail fades behind the direction of travel.
+      for (let k = 0; k < 7; k++) {
+        g.lineStyle(4 - k * 0.45, 0xbff4ff, 0.6 - k * 0.08);
+        g.beginPath();
+        g.arc(centre.x, centre.y, TWIN.radius, angle - (k + 1) * 0.24, angle - k * 0.24);
+        g.strokePath();
+      }
+      g.lineStyle(3.4, 0x1b2228, 0.9).lineBetween(centre.x, centre.y, tip.x, tip.y);
+      g.lineStyle(1.8, 0xdfe7ec, 1).lineBetween(centre.x, centre.y, tip.x, tip.y);
+      // The bend leads outwards, so both hooks can be seen going round.
+      hook.setVisible(!line.caught[i]).setPosition(tip.x, tip.y).setRotation(angle - Math.PI / 2).setScale(1.15 / RES).setFlipX(false);
+    });
+    g.fillStyle(0x6b4a10).fillCircle(centre.x, centre.y, 5.5);
+    g.fillStyle(0xffc94a).fillCircle(centre.x, centre.y, 4);
+    g.fillStyle(0xfff2c0).fillCircle(centre.x - 1.2, centre.y - 1.2, 1.4);
   }
 
   private drawParticles(seconds: number) {
@@ -457,6 +526,7 @@ export function startRenderer(stage: HTMLElement, session: Session, audio: Audio
   });
   observer.observe(stage);
   return () => {
+    delete stage.dataset.ready;
     observer.disconnect();
     game.destroy(true);
   };

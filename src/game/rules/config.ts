@@ -1,10 +1,15 @@
 export const WORLD = { width: 800, height: 600 };
 export const WATER_Y = 110;
+/** U1: the two shapes of lake. */
+export const LAYOUTS = { wide: { width: 800, height: 600, reach: 560, pace: 1 }, tall: { width: 440, height: 900, reach: 820, pace: 1.62 } };
+export type Layout = keyof typeof LAYOUTS;
 export const ORIGIN = { x: 400, y: 95 };
 export const STEP = 1 / 60;
 export const DURATION = 60;
 export const LINE = { castSpeed: 600, emptyReturnSpeed: 800, reach: 560, minAngle: (10 * Math.PI) / 180 };
 export const TANGLE_SECONDS = 1.2;
+/** How long the bed stays empty after a pearl is landed. */
+export const PEARL_SECONDS = 6;
 export const STREAK = { bonus: 0.25, max: 2 };
 export const POWER_UPS = {
   twin: { name: 'Twin spinner', price: 250, text: 'Two circling hooks' },
@@ -12,11 +17,14 @@ export const POWER_UPS = {
   time: { name: 'Extra time', price: 200, text: '15 more seconds' },
   slow: { name: 'Slow water', price: 130, text: 'Fish swim slower' },
 };
-export const TWIN = { radius: 12, spin: 9, follow: 70 };
+export const TWIN = { radius: 20, spin: 7.5, follow: 90, reach: 8 };
 export const BIG_HOOK_REACH = 9;
 export const EXTRA_SECONDS = 15;
 export const SLOW_WATER = 0.65;
-export const SPAWN_BAND = { top: 170, bottom: 540 };
+export const SPAWN_BAND = { top: 170, clearOfBed: 60 };
+/** O1–O3. Times are in seconds. */
+export const OCTOPUS = { fromLevel: 4, radius: 26, speed: 60, first: [6, 16], again: [12, 22] };
+export const INK = { radius: 105, seconds: 10 };
 export const FISH = {
   small: { value: 25, radius: 14, speed: 70, weight: 1, returnSpeed: 300, dip: 0 },
   reef: { value: 45, radius: 18, speed: 95, weight: 2, returnSpeed: 260, dip: 26 },

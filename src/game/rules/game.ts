@@ -1,13 +1,16 @@
-import { BIG_HOOK_REACH, DURATION, EXTRA_SECONDS, FISH, LINE, ORIGIN, SPAWN_BAND, SLOW_WATER, STEP, STREAK, TANGLE_SECONDS, TWIN, WATER_Y, WORLD } from './config';
+import { BIG_HOOK_REACH, DURATION, EXTRA_SECONDS, FISH, INK, LAYOUTS, LINE, OCTOPUS, ORIGIN, PEARL_SECONDS, SPAWN_BAND, SLOW_WATER, STEP, STREAK, TANGLE_SECONDS, TWIN, WATER_Y, type Layout } from './config';
 import { LEVELS } from './levels';
 import type { Fish, FishKind, Game, Line, PowerUp } from './types';
 
+/** Where the line starts: the rod at the boat, in the middle of the lake. */
+export const originOf = (game: { width: number }) => ({ x: game.width / 2, y: ORIGIN.y });
+
 /** An empty line at the boat, with a slot for each hook. */
-const idle = (phase: Line['phase'], powerUps: PowerUp[]): Line => ({
+const idle = (phase: Line['phase'], game: { width: number; powerUps: PowerUp[] }): Line => ({
   phase,
-  ...ORIGIN,
+  ...originOf(game),
   struck: 0,
-  caught: powerUps.includes('twin') ? [null, null] : [null],
+  caught: game.powerUps.includes('twin') ? [null, null] : [null],
 });
 
 /** Where the hooks are: the end of the line, or two points circling it. */
@@ -29,21 +32,29 @@ function random(game: Game): number {
 
 function spawn(game: Game, kind: FishKind, fromSide: boolean): Fish {
   const { radius, speed, dip } = FISH[kind];
-  const span = WORLD.width - 2 * radius;
-  const deep = SPAWN_BAND.bottom - random(game) * 30;
-  const band = SPAWN_BAND.top + dip + random(game) * (SPAWN_BAND.bottom - SPAWN_BAND.top - 2 * dip);
+  const span = game.width - 2 * radius;
+  const bottom = game.height - SPAWN_BAND.clearOfBed;
+  const deep = bottom - random(game) * 30;
+  const band = SPAWN_BAND.top + dip + random(game) * (bottom - SPAWN_BAND.top - 2 * dip);
   const y = kind === 'pearl' ? deep : band;
   const direction = random(game) < 0.5 ? 1 : -1;
   let x = fromSide ? (direction > 0 ? radius : radius + span) : radius + random(game) * span;
   // Pearls rest where a cast can reach them.
-  if (kind === 'pearl') x = 180 + random(game) * 440;
+  if (kind === 'pearl') x = game.width * (0.22 + random(game) * 0.56);
   const pace = LEVELS[game.level].speed * (game.powerUps.includes('slow') ? SLOW_WATER : 1);
   return { id: game.nextId++, kind, x, y, homeY: y, vx: direction * speed * pace };
 }
 
-export function createGame(seed: number, duration = DURATION, level = 0, score = 0, powerUps: PowerUp[] = []): Game {
+export function createGame(seed: number, duration = DURATION, level = 0, score = 0, powerUps: PowerUp[] = [], layout: Layout = 'wide'): Game {
   const durationTicks = Math.round((duration + (powerUps.includes('time') ? EXTRA_SECONDS : 0)) / STEP);
+  const size = LAYOUTS[layout];
   const game: Game = {
+    layout,
+    ...size,
+    octopus: null,
+    nextOctopus: 0,
+    ink: [],
+    pearlsDue: [],
     status: 'playing',
     level,
     powerUps,
@@ -57,7 +68,7 @@ export function createGame(seed: number, duration = DURATION, level = 0, score =
     streak: 0,
     tangle: 0,
     aim: Math.PI / 2,
-    line: idle('ready', powerUps),
+    line: idle('ready', { width: size.width, powerUps }),
     fish: [],
     seed,
     nextId: 1,
@@ -65,8 +76,17 @@ export function createGame(seed: number, duration = DURATION, level = 0, score =
   for (const [kind, count] of Object.entries(LEVELS[level].fish) as [FishKind, number][]) {
     for (let i = 0; i < count; i++) game.fish.push(spawn(game, kind, false));
   }
+  if (level >= OCTOPUS.fromLevel) game.nextOctopus = tickWithin(game, OCTOPUS.first);
   return game;
 }
+
+/** A tick so many seconds from now, within the given range. */
+function tickWithin(game: Game, [from, to]: number[]) {
+  return game.tick + Math.round((from + random(game) * (to - from)) / STEP);
+}
+
+export const inked = (game: Game, at: { x: number; y: number }) =>
+  game.ink.some((cloud) => Math.hypot(at.x - cloud.x, at.y - cloud.y) < INK.radius);
 
 /** What the next catch of this kind would pay, with the streak bonus. */
 export const payout = (kind: FishKind, streak: number) =>
@@ -75,8 +95,9 @@ export const payout = (kind: FishKind, streak: number) =>
 const clampAim = (angle: number) => Math.min(Math.PI - LINE.minAngle, Math.max(LINE.minAngle, angle));
 
 export function aimAt(game: Game, x: number, y: number): boolean {
-  if (y <= ORIGIN.y) return false;
-  game.aim = clampAim(Math.atan2(y - ORIGIN.y, x - ORIGIN.x));
+  const origin = originOf(game);
+  if (y <= origin.y) return false;
+  game.aim = clampAim(Math.atan2(y - origin.y, x - origin.x));
   return true;
 }
 
@@ -86,20 +107,19 @@ export function nudgeAim(game: Game, delta: number): void {
 
 export function cast(game: Game): boolean {
   if (game.status !== 'playing' || game.line.phase !== 'ready') return false;
-  game.line = idle('casting', game.powerUps);
+  game.line = idle('casting', game);
   game.casts++;
   return true;
 }
 
 /** Distance along the segment a→b at which it first enters the circle, or null. */
-function entry(ax: number, ay: number, bx: number, by: number, fish: Fish, reach: number): number | null {
+function entry(ax: number, ay: number, bx: number, by: number, target: { x: number; y: number }, radius: number): number | null {
   const length = Math.hypot(bx - ax, by - ay);
   if (length === 0) return null;
   const ux = (bx - ax) / length;
   const uy = (by - ay) / length;
-  const along = (fish.x - ax) * ux + (fish.y - ay) * uy;
-  const offSq = (fish.x - ax) ** 2 + (fish.y - ay) ** 2 - along ** 2;
-  const radius = FISH[fish.kind].radius + reach;
+  const along = (target.x - ax) * ux + (target.y - ay) * uy;
+  const offSq = (target.x - ax) ** 2 + (target.y - ay) ** 2 - along ** 2;
   if (offSq > radius ** 2) return null;
   const half = Math.sqrt(radius ** 2 - offSq);
   if (along + half < 0 || along - half > length) return null;
@@ -114,28 +134,49 @@ function moveFish(game: Game): void {
     if (fish.x < radius) {
       fish.x = radius;
       fish.vx = Math.abs(fish.vx);
-    } else if (fish.x > WORLD.width - radius) {
-      fish.x = WORLD.width - radius;
+    } else if (fish.x > game.width - radius) {
+      fish.x = game.width - radius;
       fish.vx = -Math.abs(fish.vx);
     }
   }
+}
+
+/** O1: it sets out from one side, crosses, and another follows later. */
+function moveOctopus(game: Game): void {
+  const { octopus } = game;
+  if (!octopus) {
+    if (!game.nextOctopus || game.tick < game.nextOctopus) return;
+    const right = random(game) < 0.5;
+    const homeY = SPAWN_BAND.top + 50 + random(game) * (game.height - SPAWN_BAND.top - 190);
+    game.octopus = { x: right ? -OCTOPUS.radius : game.width + OCTOPUS.radius, y: homeY, homeY, vx: right ? OCTOPUS.speed : -OCTOPUS.speed };
+    return;
+  }
+  octopus.x += octopus.vx * STEP;
+  octopus.y = octopus.homeY + 30 * Math.sin(game.tick * STEP * 2.2);
+  if (octopus.x < -OCTOPUS.radius - 1 || octopus.x > game.width + OCTOPUS.radius + 1) dismiss(game);
+}
+
+function dismiss(game: Game): void {
+  game.octopus = null;
+  game.nextOctopus = tickWithin(game, OCTOPUS.again);
 }
 
 function extend(game: Game): void {
   const { line } = game;
   const dx = Math.cos(game.aim);
   const dy = Math.sin(game.aim);
-  const out = Math.hypot(line.x - ORIGIN.x, line.y - ORIGIN.y);
+  const origin = originOf(game);
+  const out = Math.hypot(line.x - origin.x, line.y - origin.y);
   // Furthest the hook may go: full reach, a side wall or the seabed.
-  let limit = LINE.reach;
-  if (dx > 0) limit = Math.min(limit, (WORLD.width - ORIGIN.x) / dx);
-  if (dx < 0) limit = Math.min(limit, -ORIGIN.x / dx);
-  limit = Math.min(limit, (WORLD.height - ORIGIN.y) / dy);
-  const next = Math.min(limit, out + LINE.castSpeed * STEP);
-  const x = ORIGIN.x + dx * next;
-  const y = ORIGIN.y + dy * next;
+  let limit = game.reach;
+  if (dx > 0) limit = Math.min(limit, (game.width - origin.x) / dx);
+  if (dx < 0) limit = Math.min(limit, -origin.x / dx);
+  limit = Math.min(limit, (game.height - origin.y) / dy);
+  const next = Math.min(limit, out + LINE.castSpeed * game.pace * STEP);
+  const x = origin.x + dx * next;
+  const y = origin.y + dy * next;
 
-  const reach = game.powerUps.includes('bighook') ? BIG_HOOK_REACH : 0;
+  const reach = (game.powerUps.includes('bighook') ? BIG_HOOK_REACH : 0) + (line.caught.length > 1 ? TWIN.reach : 0);
   const before = hookPoints(game, line.x, line.y, game.tick - 1);
   const after = hookPoints(game, x, y);
   for (let hook = 0; hook < line.caught.length; hook++) {
@@ -145,8 +186,20 @@ function extend(game: Game): void {
     if (to.y < WATER_Y) continue;
     let first: { fish: Fish; at: number } | null = null;
     for (const fish of game.fish) {
-      const at = entry(from.x, from.y, to.x, to.y, fish, reach);
+      if (inked(game, fish)) continue;
+      const at = entry(from.x, from.y, to.x, to.y, fish, FISH[fish.kind].radius + reach);
       if (at !== null && (!first || at < first.at)) first = { fish, at };
+    }
+    // O2: touching the octopus ends the cast, whatever lies beyond it.
+    const { octopus } = game;
+    const touched = octopus ? entry(from.x, from.y, to.x, to.y, octopus, OCTOPUS.radius + reach) : null;
+    if (octopus && touched !== null && (!first || touched < first.at)) {
+      game.ink.push({ x: octopus.x, y: octopus.y, ticks: Math.round(INK.seconds / STEP) });
+      dismiss(game);
+      line.x = x;
+      line.y = y;
+      line.phase = 'returning';
+      return;
     }
     if (!first) continue;
     line.caught[hook] = first.fish;
@@ -155,8 +208,8 @@ function extend(game: Game): void {
     line.struck ||= out + first.at;
     // A single hook stops where it struck.
     if (line.caught.length === 1) {
-      line.x = ORIGIN.x + dx * (out + first.at);
-      line.y = ORIGIN.y + dy * (out + first.at);
+      line.x = origin.x + dx * (out + first.at);
+      line.y = origin.y + dy * (out + first.at);
       line.phase = 'returning';
       return;
     }
@@ -172,10 +225,11 @@ function retrieve(game: Game): void {
   const { line } = game;
   const held = line.caught.filter((f): f is Fish => f !== null);
   const speed = held.length ? Math.min(...held.map((f) => FISH[f.kind].returnSpeed)) : LINE.emptyReturnSpeed;
-  const dx = ORIGIN.x - line.x;
-  const dy = ORIGIN.y - line.y;
+  const origin = originOf(game);
+  const dx = origin.x - line.x;
+  const dy = origin.y - line.y;
   const left = Math.hypot(dx, dy);
-  const travel = speed * STEP;
+  const travel = speed * game.pace * STEP;
   if (left > travel) {
     line.x += (dx / left) * travel;
     line.y += (dy / left) * travel;
@@ -184,7 +238,7 @@ function retrieve(game: Game): void {
   if (!held.length) {
     game.streak = 0;
     game.tangle = Math.round(TANGLE_SECONDS / STEP);
-    game.line = idle('tangled', game.powerUps);
+    game.line = idle('tangled', game);
     return;
   }
   for (const { kind } of held) {
@@ -193,9 +247,11 @@ function retrieve(game: Game): void {
       game.score += payout(kind, game.streak);
       game.streak++;
     }
-    game.fish.push(spawn(game, kind, true));
+    // O4: a pearl is not replaced at once, so it cannot be taken back to back.
+    if (kind === 'pearl') game.pearlsDue.push(game.tick + Math.round(PEARL_SECONDS / STEP));
+    else game.fish.push(spawn(game, kind, true));
   }
-  game.line = idle('ready', game.powerUps);
+  game.line = idle('ready', game);
 }
 
 export function step(game: Game): void {
@@ -208,6 +264,13 @@ export function step(game: Game): void {
     return;
   }
   moveFish(game);
+  moveOctopus(game);
+  for (const cloud of game.ink) cloud.ticks--;
+  game.ink = game.ink.filter((cloud) => cloud.ticks > 0);
+  while (game.pearlsDue.length && game.pearlsDue[0] <= game.tick) {
+    game.pearlsDue.shift();
+    game.fish.push(spawn(game, 'pearl', false));
+  }
   if (game.line.phase === 'casting') extend(game);
   else if (game.line.phase === 'returning') retrieve(game);
   else if (game.line.phase === 'tangled' && --game.tangle <= 0) game.line.phase = 'ready';

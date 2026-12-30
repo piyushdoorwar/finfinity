@@ -288,3 +288,64 @@ describe('power-ups', () => {
     expect(slow.fish[0].vx).toBeCloseTo(plain.fish[0].vx * SLOW_WATER);
   });
 });
+
+describe('octopus', () => {
+  const lake = (): Game => ({ ...createGame(1, 60, 4), fish: [], nextOctopus: 0 });
+  const octopus = { x: 400, y: 300, homeY: 300, vx: 0 };
+
+  it('O1 comes from level 5, and crosses at some point', () => {
+    expect(createGame(1, 60, 3).nextOctopus).toBe(0);
+    const game = createGame(1, 60, 4);
+    expect(game.nextOctopus).toBeGreaterThan(0);
+    run(game, 17);
+    expect(game.octopus).not.toBeNull();
+  });
+
+  it('O2 sprays ink when hooked, and the line comes back empty', () => {
+    const game = { ...lake(), octopus: { ...octopus } };
+    castAt(game, 400, 500);
+    while (game.line.phase === 'casting') step(game);
+    expect([game.ink.length, game.octopus, game.line.caught[0]]).toEqual([1, null, null]);
+    runUntilReady(game);
+    expect(game.score).toBe(0);
+  });
+
+  it('O3 hides what is in the ink for ten seconds', () => {
+    const game = { ...lake(), ink: [{ x: 400, y: 300, ticks: Math.round(10 / STEP) }] };
+    const attempt = () => {
+      game.fish = [fish('small', 400, 300)];
+      castAt(game, 400, 500);
+      runUntilReady(game);
+      return game.score;
+    };
+    expect(attempt()).toBe(0);
+    run(game, 8);
+    expect(game.ink).toHaveLength(0);
+    expect(attempt()).toBe(25);
+  });
+});
+
+describe('tall lake', () => {
+  it('U1 is narrow and deep, with the rod in the middle and a longer line', () => {
+    const game = createGame(2, 60, 1, 0, [], 'tall');
+    expect([game.width, game.height, game.reach]).toEqual([440, 900, 820]);
+    for (const f of game.fish) expect(f.x).toBeLessThan(440);
+    game.fish = [fish('small', 220, 800)];
+    castAt(game, 220, 850);
+    runUntilReady(game);
+    expect(game.score).toBe(25);
+  });
+});
+
+describe('pearls', () => {
+  it('O4 waits six seconds before a landed pearl comes back', () => {
+    const game = withFish(fish('pearl', 400, 400));
+    castAt(game, 400, 500);
+    runUntilReady(game);
+    expect(game.fish).toHaveLength(0);
+    run(game, 5.9);
+    expect(game.fish).toHaveLength(0);
+    run(game, 0.2);
+    expect(game.fish.map((f) => f.kind)).toEqual(['pearl']);
+  });
+});

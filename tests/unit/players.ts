@@ -1,6 +1,6 @@
 /** Stand-in players for checking balance. */
-import { FISH, LINE, ORIGIN } from '../../src/game/rules/config';
-import { cast, createGame, payout, step } from '../../src/game/rules/game';
+import { FISH, LINE, type Layout } from '../../src/game/rules/config';
+import { cast, createGame, inked, originOf, payout, step } from '../../src/game/rules/game';
 import { LEVELS } from '../../src/game/rules/levels';
 import type { Fish, Game, PowerUp } from '../../src/game/rules/types';
 
@@ -26,9 +26,10 @@ export const careless = (seed: number): Player => {
 export const careful = (seed: number): Player => {
   const r = chance(seed);
   let wait = 0;
+  let width = 800;
   const where = (fish: Fish, t: number) => {
     const edge = FISH[fish.kind].radius;
-    const span = 800 - 2 * edge;
+    const span = width - 2 * edge;
     const travelled = (((fish.x - edge + fish.vx * t) % (2 * span)) + 2 * span) % (2 * span);
     return { x: edge + (travelled > span ? 2 * span - travelled : travelled), y: fish.y };
   };
@@ -37,14 +38,26 @@ export const careful = (seed: number): Player => {
     if (wait === 0) wait = 30 + Math.round(r() * 20); // half a second or more to choose
     if (--wait > 0) return;
     let best: { angle: number; rate: number } | null = null;
+    width = game.width;
+    const origin = originOf(game);
     for (const fish of game.fish) {
-      if (fish.kind === 'boot') continue;
+      if (fish.kind === 'boot' || inked(game, fish)) continue;
       let at = { x: fish.x, y: fish.y };
-      for (let i = 0; i < 4; i++) at = where(fish, Math.hypot(at.x - ORIGIN.x, at.y - ORIGIN.y) / LINE.castSpeed);
-      const far = Math.hypot(at.x - ORIGIN.x, at.y - ORIGIN.y);
-      if (far > LINE.reach) continue;
-      const rate = payout(fish.kind, game.streak) / (0.7 + far / LINE.castSpeed + far / FISH[fish.kind].returnSpeed);
-      if (!best || rate > best.rate) best = { angle: Math.atan2(at.y - ORIGIN.y, at.x - ORIGIN.x), rate };
+      for (let i = 0; i < 4; i++) at = where(fish, Math.hypot(at.x - origin.x, at.y - origin.y) / (LINE.castSpeed * game.pace));
+      const far = Math.hypot(at.x - origin.x, at.y - origin.y);
+      if (far > game.reach) continue;
+      const angle = Math.atan2(at.y - origin.y, at.x - origin.x);
+      // Waits rather than cast through the octopus.
+      const { octopus } = game;
+      if (octopus) {
+        const t = Math.hypot(octopus.x - origin.x, octopus.y - origin.y) / (LINE.castSpeed * game.pace);
+        const ox = octopus.x + octopus.vx * t - origin.x;
+        const oy = octopus.y - origin.y;
+        const along = ox * Math.cos(angle) + oy * Math.sin(angle);
+        if (along > 0 && along < far && Math.abs(ox * Math.sin(angle) - oy * Math.cos(angle)) < 45) continue;
+      }
+      const rate = payout(fish.kind, game.streak) / (0.7 + (far / LINE.castSpeed + far / FISH[fish.kind].returnSpeed) / game.pace);
+      if (!best || rate > best.rate) best = { angle, rate };
     }
     if (!best) return;
     game.aim = best.angle + gauss(r) * 0.035; // about two degrees of error
@@ -60,17 +73,18 @@ export const casual = (seed: number): Player => {
     if (game.line.phase !== 'ready') return void (wait = 0);
     if (wait === 0) wait = 35 + Math.round(r() * 30);
     if (--wait > 0) return;
-    const far = (f: Fish) => Math.hypot(f.x - ORIGIN.x, f.y - ORIGIN.y);
-    const fish = game.fish.filter((f) => f.kind !== 'boot' && far(f) < LINE.reach).sort((a, b) => far(a) - far(b))[Math.floor(r() * 3)];
+    const origin = originOf(game);
+    const far = (f: Fish) => Math.hypot(f.x - origin.x, f.y - origin.y);
+    const fish = game.fish.filter((f) => f.kind !== 'boot' && !inked(game, f) && far(f) < game.reach).sort((a, b) => far(a) - far(b))[Math.floor(r() * 3)];
     if (!fish) return;
-    const x = fish.x + (fish.vx * far(fish)) / LINE.castSpeed / 2;
-    game.aim = Math.atan2(fish.y - ORIGIN.y, x - ORIGIN.x) + gauss(r) * 0.05;
+    const x = fish.x + (fish.vx * far(fish)) / (LINE.castSpeed * game.pace) / 2;
+    game.aim = Math.atan2(fish.y - origin.y, x - origin.x) + gauss(r) * 0.05;
     cast(game);
   };
 };
 
-export function playLevel(seed: number, level: number, make: (seed: number) => Player, score = 0, powerUps: PowerUp[] = []) {
-  const game = createGame(seed, 60, level, score, powerUps);
+export function playLevel(seed: number, level: number, make: (seed: number) => Player, score = 0, powerUps: PowerUp[] = [], layout: Layout = 'wide') {
+  const game = createGame(seed, 60, level, score, powerUps, layout);
   const player = make(seed * 7919);
   while (game.status === 'playing') {
     player(game);
@@ -80,12 +94,12 @@ export function playLevel(seed: number, level: number, make: (seed: number) => P
 }
 
 /** Plays whole runs without buying anything; returns the share that got past each level. */
-export function runs(make: (seed: number) => Player, count = 200) {
+export function runs(make: (seed: number) => Player, count = 200, layout: Layout = 'wide') {
   const passed = LEVELS.map(() => 0);
   for (let seed = 1; seed <= count; seed++) {
     let score = 0;
     for (let level = 0; level < LEVELS.length; level++) {
-      const game = playLevel(seed * 31 + level, level, make, score);
+      const game = playLevel(seed * 31 + level, level, make, score, [], layout);
       if (game.status !== 'cleared') break;
       score = game.score;
       passed[level]++;

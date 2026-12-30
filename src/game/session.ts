@@ -3,6 +3,7 @@ import { createLoop } from './rules/loop';
 import { POWER_UPS } from './rules/config';
 import { LEVELS } from './rules/levels';
 import type { Game, PowerUp, Status } from './rules/types';
+import { layoutFor } from './view/viewport';
 import { loadProgress, newRun, saveResult } from './progress';
 
 export interface Hud {
@@ -14,6 +15,7 @@ export interface Hud {
   paused: boolean;
   started: boolean;
   level: number;
+  layout: Game['layout'];
   quota: number;
   streak: number;
   bestStreak: number;
@@ -32,7 +34,7 @@ export function createSession(options: { seed?: number; duration?: number }) {
   let progress = loadProgress();
   let cart: PowerUp[] = [];
   const newGame = () =>
-    createGame(options.seed ?? Math.floor(Math.random() * 2 ** 31), options.duration, progress.level, progress.bank - price(cart), cart);
+    createGame(options.seed ?? Math.floor(Math.random() * 2 ** 31), options.duration, progress.level, progress.bank - price(cart), cart, layoutFor(window.innerWidth, window.innerHeight));
   let game: Game = newGame();
   let saved = false;
   let loop = createLoop(game);
@@ -49,6 +51,7 @@ export function createSession(options: { seed?: number; duration?: number }) {
     paused: started && loop.paused,
     started,
     level: game.level,
+    layout: game.layout,
     quota: game.quota,
     streak: game.streak,
     bestStreak,

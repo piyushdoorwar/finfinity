@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { HOOK, paintHook } from '../game/view/scenery';
+import { WATER_Y } from '../game/rules/config';
+import { BOAT, FISHER, HOOK, paintBoat, paintDeep, paintFisher, paintHook, paintSky } from '../game/view/scenery';
 import { LOOKS, paintSpecies, scatter, type Species } from '../game/view/species';
+import { BLEED } from '../game/view/viewport';
 
 const SEEN = 'finfinity.intro';
-const END = 4400;
+const END = 6000;
 
 /** W1: once per visit, and never where someone has asked for less motion. */
 export function introDue(): boolean {
@@ -17,45 +19,88 @@ export function introDue(): boolean {
   }
 }
 
-const sprite = (width: number, height: number, draw: (c: CanvasRenderingContext2D) => void) => {
-  const canvas = Object.assign(document.createElement('canvas'), { width, height });
-  draw(canvas.getContext('2d')!);
+type Ctx = CanvasRenderingContext2D;
+const sprite = (width: number, height: number, scale: number, draw: (c: Ctx) => void) => {
+  const canvas = Object.assign(document.createElement('canvas'), { width: width * scale, height: height * scale });
+  const c = canvas.getContext('2d')!;
+  c.scale(scale, scale);
+  draw(c);
   return canvas;
 };
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
-const out = (v: number) => 1 - (1 - clamp(v)) ** 3;
+/** How far through the span from `from` to `to`, eased at both ends. */
+const span = (t: number, from: number, to: number) => {
+  const k = clamp((t - from) / (to - from));
+  return k * k * (3 - 2 * k);
+};
+const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
-/** A school swims by, a hook drops, a clownfish takes it, and the name rises. */
+const CENTRE = 400;
+/** Where the clownfish takes the hook. */
+const BITE = { x: CENTRE, y: 390, at: 2350 };
+const LEAP = 3650;
+/** The loop the fish flies: the sign for infinity, in the sky. */
+const loop = (a: number) => ({ x: CENTRE + (150 * Math.cos(a)) / (1 + Math.sin(a) ** 2), y: -40 + (190 * Math.sin(a) * Math.cos(a)) / (1 + Math.sin(a) ** 2) });
+
+/**
+ * The opening: from the boat down into the lake, a bite, a race back up, and the fish
+ * leaps out to draw an infinity sign over the name.
+ */
 export function Intro({ onDone }: { onDone: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current!;
     const c = canvas.getContext('2d')!;
-    const art = (species: Species) => sprite(400, LOOKS[species].height * 2, (x) => (x.scale(2, 2), paintSpecies(x, species)));
-    const fish = Object.fromEntries((Object.keys(LOOKS) as Species[]).map((s) => [s, art(s)])) as Record<Species, HTMLCanvasElement>;
-    const hook = sprite(HOOK.width * 6, HOOK.height * 6, (x) => (x.scale(6, 6), paintHook(x)));
+    const wide = 800 + 2 * BLEED.x;
+    const sky = sprite(wide, WATER_Y + BLEED.top, 1, (x) => (x.translate(BLEED.x, BLEED.top), paintSky(x)));
+    // An upright screen sees further down, so its bed lies deeper.
+    const floor = innerHeight > innerWidth ? 800 : 600;
+    const deep = sprite(wide, floor - WATER_Y + BLEED.bottom, 1, (x) => (x.translate(BLEED.x, 0), paintDeep(x, 800, floor)));
+    const boat = sprite(BOAT.width, BOAT.height, 4, paintBoat);
+    const fisher = sprite(FISHER.width, FISHER.height, 4, paintFisher);
+    const hook = sprite(HOOK.width, HOOK.height, 6, paintHook);
+    const fish = Object.fromEntries(
+      (Object.keys(LOOKS) as Species[]).map((s) => [s, sprite(200, LOOKS[s].height, 2, (x) => paintSpecies(x, s))]),
+    ) as Record<Species, HTMLCanvasElement>;
     const random = scatter(12);
-    const bubbles = Array.from({ length: 50 }, () => [random(), random(), 2 + random() * 5, 30 + random() * 80]);
-    // [species, depth 0..1, length as a share of the width, delay, direction]
-    const school: [Species, number, number, number, 1 | -1][] = [
-      ['tigerbarb', 0.16, 0.09, 0, 1], ['platy', 0.82, 0.1, 150, -1], ['bluetang', 0.72, 0.13, 300, 1],
-      ['angelfish', 0.24, 0.12, 500, -1], ['anthias', 0.9, 0.09, 700, 1], ['carp', 0.88, 0.2, 200, -1],
+    const bubbles = Array.from({ length: 70 }, () => [random(), random(), 1.5 + random() * 4, 30 + random() * 70]);
+    const sparks = Array.from({ length: 36 }, () => [random() * Math.PI * 2, 60 + random() * 190, 1.5 + random() * 3.5]);
+    // [species, x at the start, depth, length, speed a second, how near (1 is the hook's own plane)]
+    const school: [Species, number, number, number, number, number][] = [
+      ['tigerbarb', 60, 250, 46, 70, 0.6], ['platy', 700, 300, 48, -55, 0.6], ['tigerbarb', 20, 276, 40, 74, 0.5],
+      ['carp', 640, 470, 120, -45, 0.8], ['bluetang', 90, 430, 70, 60, 1], ['angelfish', 760, 340, 76, -80, 1],
+      ['anthias', -80, 360, 66, 90, 1], ['grasscarp', -300, 520, 190, 120, 1.5],
     ];
 
     /** Draws a fish centred at (x, y), its body waving. */
-    const swim = (image: HTMLCanvasElement, x: number, y: number, length: number, t: number, heading: number, angle = 0) => {
+    const swim = (image: HTMLCanvasElement, x: number, y: number, length: number, t: number, heading: number, angle = 0, beat = 1) => {
       const height = (length * image.height) / image.width;
       c.save();
       c.translate(x, y);
       c.rotate(angle);
       c.scale(heading, 1);
-      const slices = 24;
+      const slices = 26;
       for (let i = 0; i < slices; i++) {
         const along = 1 - (i + 0.5) / slices;
-        const wave = height * 0.1 * along * along * Math.sin(t / 90 - along * 3.6);
-        c.drawImage(image, (i * image.width) / slices, 0, image.width / slices, image.height, -length / 2 + (i * length) / slices, -height / 2 + wave, length / slices + 1, height);
+        const wave = height * 0.11 * along * along * Math.sin((t * beat) / 95 - along * 3.6);
+        c.drawImage(image, (i * image.width) / slices, 0, image.width / slices, image.height, -length / 2 + (i * length) / slices, -height / 2 + wave, length / slices + 0.8, height);
       }
       c.restore();
+    };
+    const splash = (x: number, y: number, age: number) => {
+      if (age < 0 || age > 900) return;
+      const k = age / 900;
+      c.fillStyle = `rgba(234,252,255,${1 - k})`;
+      for (const [angle, speed, size] of sparks) {
+        c.beginPath();
+        c.arc(x + Math.cos(angle) * speed * k, y - Math.abs(Math.sin(angle)) * speed * k * 1.3 + 260 * k * k, size * (1 - k * 0.5), 0, Math.PI * 2);
+        c.fill();
+      }
+      c.strokeStyle = `rgba(255,255,255,${1 - k})`;
+      c.lineWidth = 3;
+      c.beginPath();
+      c.ellipse(x, y, 20 + 110 * k, 5 + 22 * k, 0, 0, Math.PI * 2);
+      c.stroke();
     };
 
     let frame = 0;
@@ -66,80 +111,174 @@ export function Intro({ onDone }: { onDone: () => void }) {
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       if (canvas.width !== Math.round(w * ratio)) Object.assign(canvas, { width: Math.round(w * ratio), height: Math.round(h * ratio) });
+      // The camera: down with the hook, a jolt at the bite, up with the fish.
+      const zoom = Math.min(w / 430, h / 560) * mix(1.12, 1, span(t, 0, 1600));
+      const depth = mix(mix(95, BITE.y - 40, span(t, 650, 1900)), 20, span(t, 2800, 3700));
+      const jolt = t > BITE.at && t < BITE.at + 300 ? Math.sin(t / 14) * 7 * (1 - (t - BITE.at) / 300) : 0;
       c.setTransform(ratio, 0, 0, ratio, 0, 0);
-      const sea = c.createLinearGradient(0, 0, 0, h);
-      sea.addColorStop(0, '#2fb0c4');
-      sea.addColorStop(0.5, '#0d5f86');
-      sea.addColorStop(1, '#04203a');
-      c.fillStyle = sea;
+      c.fillStyle = '#062c4c';
       c.fillRect(0, 0, w, h);
-      for (let i = 0; i < 5; i++) {
-        const x = w * (0.1 + i * 0.22) + Math.sin(t / 900 + i) * 30;
-        c.fillStyle = 'rgba(220,255,245,0.07)';
+      c.translate(w / 2 + jolt, h / 2);
+      c.scale(zoom, zoom);
+      c.translate(-CENTRE, -depth);
+      c.drawImage(sky, -BLEED.x, -BLEED.top);
+      c.drawImage(deep, -BLEED.x, WATER_Y);
+
+      // Light slanting down from the surface.
+      for (let i = -3; i < 8; i++) {
+        const x = i * 140 + Math.sin(t / 900 + i) * 26;
+        const ray = c.createLinearGradient(0, WATER_Y, 0, 620);
+        ray.addColorStop(0, 'rgba(220,255,245,0.16)');
+        ray.addColorStop(1, 'rgba(220,255,245,0)');
+        c.fillStyle = ray;
         c.beginPath();
-        c.moveTo(x, 0);
-        c.lineTo(x + w * 0.05, 0);
-        c.lineTo(x - w * 0.09, h);
-        c.lineTo(x - w * 0.18, h);
+        c.moveTo(x, WATER_Y);
+        c.lineTo(x + 40, WATER_Y);
+        c.lineTo(x - 90, 620);
+        c.lineTo(x - 170, 620);
         c.fill();
       }
+      for (const [species, x0, y, length, speed, near] of school) {
+        // Far fish are small, faint and slow; near ones large and quick.
+        const x = x0 + (speed * t) / 1000 * (near > 1 ? 2 : 1);
+        c.globalAlpha = near < 1 ? near : 1;
+        swim(fish[species], x, y + Math.sin(t / 520 + x0) * 7, length * Math.min(1, near + 0.2), t + x0, Math.sign(speed));
+        c.globalAlpha = 1;
+      }
       for (const [bx, by, size, speed] of bubbles) {
-        const y = (((by * h - (t / 1000) * speed) % h) + h) % h;
-        c.strokeStyle = 'rgba(220,250,255,0.45)';
+        const y = WATER_Y + ((((by * 600 - (t / 1000) * speed) % 600) + 600) % 600);
+        c.strokeStyle = 'rgba(220,250,255,0.5)';
         c.lineWidth = 1;
         c.beginPath();
-        c.arc(bx * w + Math.sin(t / 400 + size) * 4, y, size, 0, Math.PI * 2);
+        c.arc(bx * 900 - 50 + Math.sin(t / 400 + size) * 4, y, size, 0, Math.PI * 2);
         c.stroke();
       }
-      const unit = Math.max(w, 560);
-      for (const [species, depth, size, delay, heading] of school) {
-        const k = (t - delay) / 3600;
-        const x = heading > 0 ? -unit * 0.15 + k * unit * 1.2 : w + unit * 0.15 - k * unit * 1.2;
-        swim(fish[species], x, h * depth + Math.sin(t / 500 + delay) * 8, unit * size, t + delay, heading);
-      }
-      // The hook drops; the clownfish rushes in, bites and is pulled up a little.
-      const length = unit * 0.2;
-      const restY = h * 0.5;
-      const pulled = out((t - 1900) / 700) * h * 0.14;
-      const hookY = -40 + out(t / 900) * (restY + 40) - pulled;
-      const hookX = w / 2;
-      c.strokeStyle = 'rgba(245,251,255,0.9)';
-      c.lineWidth = 1.5;
+
+      // The surface, then the boat riding on it.
+      c.fillStyle = 'rgba(70,214,198,0.95)';
+      c.strokeStyle = '#f2ffff';
+      c.lineWidth = 3;
       c.beginPath();
-      c.moveTo(hookX, 0);
-      c.lineTo(hookX, hookY - 20);
+      for (let x = -BLEED.x; x <= 800 + BLEED.x; x += 10) c.lineTo(x, WATER_Y + Math.sin(x * 0.045 + t / 420) * 2.6);
       c.stroke();
-      const size = unit * 0.0016;
-      c.drawImage(hook, hookX - 9 * size * 2, hookY - 22 * size * 2, HOOK.width * size * 2, HOOK.height * size * 2);
-      const rush = out((t - 700) / 1100);
-      const hooked = t > 1800;
-      const x = hooked ? hookX : -length + rush * (hookX - length / 2 + length);
-      const y = hooked ? hookY + length * 0.42 : restY + Math.sin(rush * 6) * 20 * (1 - rush);
-      const tilt = hooked ? -1.15 * out((t - 1800) / 250) + Math.sin(t / 110) * 0.14 : 0;
-      swim(fish.clownfish, x, y, length, hooked ? t * 2 : t, 1, tilt);
-      // The name, letter by letter.
+      const bob = Math.sin(t / 420) * 2.5;
+      const dip = t > BITE.at ? Math.sin((t - BITE.at) / 110) * 7 * Math.exp(-(t - BITE.at) / 500) : 0;
+      c.drawImage(fisher, CENTRE - 50, WATER_Y - 6 - FISHER.height + bob + dip, FISHER.width, FISHER.height);
+      c.drawImage(boat, CENTRE - 6 - BOAT.width / 2, WATER_Y - BOAT.waterline + bob + dip, BOAT.width, BOAT.height);
+      const rod = { x: CENTRE + (t > BITE.at && t < LEAP ? 8 : 0), y: WATER_Y - 30 + bob + (t > BITE.at && t < LEAP ? 14 : 0) };
+      c.strokeStyle = '#4a2a12';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(CENTRE - 24, WATER_Y - 14 + bob);
+      c.quadraticCurveTo(CENTRE - 14, WATER_Y - 46 + bob, rod.x, rod.y);
+      c.stroke();
+
+      // The hook sinks, waits, and races back up with its catch.
+      const hauled = span(t, BITE.at + 350, LEAP);
+      const hookY = t < BITE.at ? mix(rod.y + 24, BITE.y, span(t, 450, 1750)) + Math.sin(t / 200) * 3 : mix(BITE.y + 18 * span(t, BITE.at, BITE.at + 250), WATER_Y + 6, hauled);
+      if (t < LEAP) {
+        c.strokeStyle = 'rgba(245,251,255,0.95)';
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.moveTo(rod.x, rod.y);
+        c.quadraticCurveTo(CENTRE + (t < BITE.at ? 26 * (1 - span(t, 900, 2000)) : 0), (rod.y + hookY) / 2, CENTRE, hookY - 18);
+        c.stroke();
+        c.drawImage(hook, CENTRE - 9, hookY - 22, HOOK.width, HOOK.height);
+      }
+
+      // The clownfish: curious, then quick.
+      const length = 108;
+      if (t < BITE.at) {
+        const look = span(t, 1100, 1900);
+        const lunge = span(t, 2100, BITE.at);
+        const x = mix(mix(CENTRE - 420, CENTRE - 130, look), CENTRE - length * 0.42, lunge);
+        swim(fish.clownfish, x, BITE.y + Math.sin(t / 260) * 9 * (1 - lunge), length, t, 1, 0, 1 + lunge * 2);
+      } else if (t < LEAP) {
+        const turn = span(t, BITE.at, BITE.at + 220);
+        swim(fish.clownfish, CENTRE + Math.sin(t / 70) * 5, hookY + length * 0.42, length, t, 1, -1.35 * turn + Math.sin(t / 80) * 0.22, 2.6);
+        // Bubbles torn loose by the struggle.
+        c.strokeStyle = 'rgba(235,252,255,0.8)';
+        for (let i = 0; i < 14; i++) {
+          const age = ((t - BITE.at + i * 90) % 700) / 700;
+          c.globalAlpha = 1 - age;
+          c.beginPath();
+          c.arc(CENTRE + Math.sin(i * 7) * 30 * age, hookY + 60 + age * 90, 2 + (i % 4), 0, Math.PI * 2);
+          c.stroke();
+        }
+        c.globalAlpha = 1;
+        const flash = 1 - (t - BITE.at) / 300;
+        if (flash > 0) {
+          c.strokeStyle = `rgba(255,240,170,${flash})`;
+          c.lineWidth = 5 * flash;
+          c.beginPath();
+          c.arc(CENTRE, BITE.y, 20 + 90 * (1 - flash), 0, Math.PI * 2);
+          c.stroke();
+        }
+      } else {
+        // Out of the water and once around the infinity sign, leaving it written in light.
+        const k = span(t, LEAP, LEAP + 1500);
+        const join = span(t, LEAP, LEAP + 350);
+        const angle = Math.PI / 2 + k * Math.PI * 2;
+        const trail = (upTo: number, width: number, style: string) => {
+          c.strokeStyle = style;
+          c.lineWidth = width;
+          c.lineCap = 'round';
+          c.lineJoin = 'round';
+          c.beginPath();
+          for (let a = Math.PI / 2; a <= upTo + 0.001; a += 0.05) c.lineTo(loop(a).x, loop(a).y);
+          c.stroke();
+        };
+        trail(angle, 22, 'rgba(255,200,60,0.22)');
+        trail(angle, 11, '#ffb21c');
+        trail(angle, 3.5, '#fff3b8');
+        const here = loop(angle);
+        const next = loop(angle + 0.06);
+        const heading = next.x >= here.x ? 1 : -1;
+        const tilt = Math.atan2(next.y - here.y, Math.abs(next.x - here.x)) * heading;
+        swim(fish.clownfish, mix(CENTRE, here.x, join), mix(WATER_Y - 30, here.y, join), mix(length, 84, k), t, heading, tilt, 2);
+      }
+      splash(CENTRE, WATER_Y, t - (LEAP - 60));
+
+      // The name rises letter by letter, in screen space.
+      c.setTransform(ratio, 0, 0, ratio, 0, 0);
       const name = 'Finfinity';
-      c.font = `800 ${Math.min(w * 0.13, 92)}px 'Anek Latin Variable', system-ui, sans-serif`;
-      c.textAlign = 'left';
+      const size = Math.min(w * 0.17, h * 0.15, 108);
+      c.font = `800 ${size}px 'Anek Latin Variable', system-ui, sans-serif`;
       c.textBaseline = 'middle';
+      c.textAlign = 'left';
+      c.lineJoin = 'round';
+      const baseline = h * 0.74;
       let left = w / 2 - c.measureText(name).width / 2;
+      const first = left;
       [...name].forEach((letter, i) => {
-        const k = clamp((t - 2100 - i * 90) / 420);
+        const k = clamp((t - 4300 - i * 70) / 420);
         const pop = 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2;
         c.globalAlpha = clamp(k * 3);
-        c.lineWidth = 8;
-        c.strokeStyle = '#06263d';
-        const ty = h * 0.74 + (1 - pop) * 60;
-        c.strokeText(letter, left, ty);
-        c.fillStyle = '#ffdd55';
-        c.fillText(letter, left, ty);
+        const y = baseline + (1 - pop) * 70;
+        c.lineWidth = size * 0.11;
+        c.strokeStyle = '#06202f';
+        c.strokeText(letter, left, y);
+        c.fillStyle = '#f6c945';
+        c.fillText(letter, left, y);
         left += c.measureText(letter).width;
       });
-      c.globalAlpha = clamp((t - 3100) / 400) * 0.85;
-      c.font = `500 ${Math.min(w * 0.045, 20)}px 'Anek Latin Variable', system-ui, sans-serif`;
+      // A glint passes across the finished name.
+      const glint = (t - 5000) / 500;
+      if (glint > 0 && glint < 1) {
+        const x = mix(first, left, glint);
+        c.save();
+        c.beginPath();
+        c.rect(x - 24, baseline - size, 48, size * 2);
+        c.clip();
+        c.fillStyle = '#fffbe6';
+        c.fillText(name, first, baseline);
+        c.restore();
+      }
+      c.globalAlpha = clamp((t - 4900) / 400);
+      c.font = `600 ${size * 0.26}px 'Anek Latin Variable', system-ui, sans-serif`;
       c.textAlign = 'center';
-      c.fillStyle = '#eef7fb';
-      c.fillText('Aim. Cast. Catch.', w / 2, h * 0.74 + Math.min(w * 0.1, 66));
+      c.fillStyle = '#f4f8f6';
+      c.fillText('Aim  ·  Cast  ·  Catch', w / 2, baseline + size * 0.82);
       c.globalAlpha = 1;
       frame = requestAnimationFrame(draw);
     };

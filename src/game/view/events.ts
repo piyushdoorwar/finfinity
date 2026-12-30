@@ -2,10 +2,19 @@ import { WATER_Y } from '../rules/config';
 import type { FishKind, Game, Phase, Status } from '../rules/types';
 
 export type GameEvent =
-  | { type: 'cast' | 'hit' | 'miss' | 'quota' | 'end' }
+  | { type: 'cast' | 'hit' | 'miss' | 'ink' | 'quota' | 'end' }
   | { type: 'splash'; x: number }
+  | { type: 'tick'; left: number }
   | { type: 'landed'; fish: Caught[]; value: number; streak: number };
 type Caught = { id: number; kind: FishKind };
+
+/** S1: how many countdown beats have sounded: one a second from 10, two from 5, four from 3. */
+export function countdownBeat(left: number): number {
+  if (left > 10 || left <= 0) return 0;
+  if (left > 5) return Math.floor(11 - left);
+  if (left > 3) return 6 + Math.floor((5 - left) * 2);
+  return 10 + Math.floor((3 - left) * 4);
+}
 
 export interface Seen {
   phase: Phase;
@@ -13,6 +22,9 @@ export interface Seen {
   hits: number;
   score: number;
   status: Status;
+  /** Ticks left on the newest ink cloud. */
+  ink: number;
+  beat: number;
   x: number;
   y: number;
   caught: Caught[];
@@ -24,6 +36,8 @@ export const watch = (game: Game): Seen => ({
   hits: game.hits,
   score: game.score,
   status: game.status,
+  ink: game.ink.at(-1)?.ticks ?? 0,
+  beat: countdownBeat(game.timeLeft),
   x: game.line.x,
   y: game.line.y,
   caught: game.line.caught.flatMap((f) => (f ? [{ id: f.id, kind: f.kind }] : [])),
@@ -33,12 +47,15 @@ export const watch = (game: Game): Seen => ({
 export function detect(seen: Seen, game: Game): { events: GameEvent[]; seen: Seen } {
   const now = watch(game);
   const events: GameEvent[] = [];
+  if (now.beat > seen.beat) events.push({ type: 'tick', left: game.timeLeft });
   if (now.casts > seen.casts) events.push({ type: 'cast' });
   if ((seen.y < WATER_Y) !== (now.y < WATER_Y) && now.casts === seen.casts) {
     events.push({ type: 'splash', x: now.y < WATER_Y ? seen.x : now.x });
   }
   if (now.hits > seen.hits) events.push({ type: 'hit' });
-  if (seen.phase === 'casting' && now.phase === 'returning' && !now.caught.length) events.push({ type: 'miss' });
+  const sprayed = now.ink > seen.ink;
+  if (sprayed) events.push({ type: 'ink' });
+  if (seen.phase === 'casting' && now.phase === 'returning' && !now.caught.length && !sprayed) events.push({ type: 'miss' });
   // A boot lands too, and pays nothing.
   if (seen.phase === 'returning' && now.phase === 'ready' && seen.caught.length) {
     events.push({ type: 'landed', fish: seen.caught, value: now.score - seen.score, streak: game.streak });

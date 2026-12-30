@@ -1,4 +1,4 @@
-import { WATER_Y, WORLD } from './rules/config';
+import { WATER_Y } from './rules/config';
 import { aimAt, nudgeAim } from './rules/game';
 import type { Session } from './session';
 import { toWorld as viewportToWorld } from './view/viewport';
@@ -16,10 +16,10 @@ export function bindInput(stage: HTMLElement, canvas: HTMLCanvasElement, session
 
   const toWorld = (event: PointerEvent) => {
     const box = canvas.getBoundingClientRect();
-    return viewportToWorld(box.width, box.height, event.clientX - box.left, event.clientY - box.top);
+    return viewportToWorld(box.width, box.height, event.clientX - box.left, event.clientY - box.top, session.game);
   };
   const inWater = (p: { x: number; y: number }) =>
-    p.x >= 0 && p.x <= WORLD.width && p.y > WATER_Y && p.y <= WORLD.height;
+    p.x >= 0 && p.x <= session.game.width && p.y > WATER_Y && p.y <= session.game.height;
   const release = () => {
     held.clear();
     aiming = null;

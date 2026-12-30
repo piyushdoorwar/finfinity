@@ -24,7 +24,33 @@ export interface Line {
   struck: number;
 }
 
+export interface Octopus {
+  x: number;
+  y: number;
+  vx: number;
+  homeY: number;
+}
+
+export interface Ink {
+  x: number;
+  y: number;
+  /** Ticks left before the water clears. */
+  ticks: number;
+}
+
 export interface Game {
+  layout: 'wide' | 'tall';
+  width: number;
+  height: number;
+  reach: number;
+  /** How fast the line flies and reels, against the wide lake. */
+  pace: number;
+  octopus: Octopus | null;
+  /** Tick at which the next octopus sets out; 0 if this level has none. */
+  nextOctopus: number;
+  ink: Ink[];
+  /** Ticks at which landed pearls come back. */
+  pearlsDue: number[];
   status: Status;
   level: number;
   powerUps: PowerUp[];

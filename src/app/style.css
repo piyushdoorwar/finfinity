@@ -1,9 +1,10 @@
 /* Spec 005, K5: flat colour, thin outlines, one typeface. */
 :root { --deep: #06202f; --line: #2c6077; --paper: #f4f8f6; --sun: #f6c945; --soft: #7fc7d6; --mint: #4fd1a5; --coral: #ff8a73; }
 * { box-sizing: border-box; margin: 0; }
-html, body, #root { height: 100%; overflow: hidden; }
+/* M1: clip, not hidden: focusing a panel that is still sliding in must not scroll to it. */
+html, body, #root { height: 100%; overflow: hidden; overflow: clip; }
 body { background: var(--deep); color: var(--paper); font: 500 17px/1.3 'Anek Latin Variable', system-ui, sans-serif; }
-main { position: relative; height: 100%; height: 100dvh; overflow: hidden; }
+main { position: relative; height: 100%; height: 100dvh; overflow: clip; }
 .stage { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
 .stage canvas { display: block; width: 100%; height: 100%; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; touch-action: manipulation; }
@@ -66,18 +67,15 @@ progress::-moz-progress-bar { background: var(--sun); }
 .result .go { max-width: 340px; }
 
 .toast { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 12px 22px; border-radius: 12px; background: var(--deep); font-weight: 700; white-space: nowrap; }
-.rotate { display: none; }
 
-.intro { position: fixed; inset: 0; z-index: 9; width: 100%; height: 100%; padding: 0; background: var(--deep); animation: fade 0.4s ease-in 4s forwards; }
+.intro { position: fixed; inset: 0; z-index: 9; width: 100%; height: 100%; padding: 0; background: var(--deep); animation: fade 0.45s ease-in 5.55s forwards; }
 .intro:active:not(:disabled) { transform: none; }
 .intro canvas { width: 100%; height: 100%; display: block; }
 
 /* A tall window: the panel comes up from the bottom. */
 @media (orientation: portrait) {
   .sheet { top: auto; left: 0; width: auto; max-height: 72%; border-radius: 20px 20px 0 0; animation-name: from-below; }
-  .rotate { display: block; position: absolute; top: 90px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 94%; padding: 6px 14px; border-radius: 999px; background: #06202fd9; font-size: 14px; color: var(--sun); pointer-events: none; }
 }
-@media (orientation: portrait) and (min-width: 700px), (orientation: portrait) and (pointer: fine) { .rotate { display: none; } }
 
 /* A phone on its side. */
 @media (max-height: 500px) {
@@ -109,3 +107,13 @@ progress::-moz-progress-bar { background: var(--sun); }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes fade { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .urgent, .sheet, .news li, .streak, .result, .result .big { animation: none; } progress::-webkit-progress-value { transition: none; } }
+
+/* An upright phone: the time sits under the score, clear of the boat. */
+@media (orientation: portrait) and (max-width: 600px) {
+  .chip { padding: 6px 14px; }
+  .score { width: 158px; height: 58px; white-space: nowrap; }
+  .time { top: 78px; left: 12px; height: 46px; min-width: 56px; }
+  .chip strong { font-size: 24px; }
+  .round { width: 44px; height: 44px; }
+  .sound { right: 62px; }
+}

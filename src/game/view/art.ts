@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { WATER_Y, WORLD } from '../rules/config';
+import { WATER_Y } from '../rules/config';
 import type { Fish, FishKind } from '../rules/types';
 import * as scenery from './scenery';
 import { BLEED } from './viewport';
@@ -30,12 +30,12 @@ function paint(scene: Phaser.Scene, key: string, width: number, height: number, 
   return texture;
 }
 
-export function createArt(scene: Phaser.Scene) {
+export function createArt(scene: Phaser.Scene, lake: { width: number; height: number }) {
   // The backgrounds reach past the play area, at a lower resolution to spare memory.
-  const wide = WORLD.width + 2 * BLEED.x;
+  const wide = lake.width + 2 * BLEED.x;
   for (const [key, height, above, draw] of [
-    ['sky', WATER_Y + BLEED.top, BLEED.top, scenery.paintSky],
-    ['deep', WORLD.height - WATER_Y + BLEED.bottom, 0, scenery.paintDeep],
+    ['sky', WATER_Y + BLEED.top, BLEED.top, (c: Ctx) => scenery.paintSky(c, lake.width)],
+    ['deep', lake.height - WATER_Y + BLEED.bottom, 0, (c: Ctx) => scenery.paintDeep(c, lake.width, lake.height)],
   ] as const) {
     const texture = scene.textures.createCanvas(key, wide * BACK_RES, height * BACK_RES)!;
     texture.context.scale(BACK_RES, BACK_RES);
@@ -50,6 +50,7 @@ export function createArt(scene: Phaser.Scene) {
     ['boot', scenery.BOOT, scenery.paintBoot],
     ['hook', scenery.HOOK, scenery.paintHook],
     ['turtle', scenery.TURTLE, scenery.paintTurtle],
+    ['ink', { width: scenery.INK_ART, height: scenery.INK_ART }, scenery.paintInk],
   ] as const) {
     paint(scene, key, size.width, size.height, draw);
   }
