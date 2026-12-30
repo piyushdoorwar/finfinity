@@ -1,18 +1,17 @@
 import * as Phaser from 'phaser';
-import { WATER_Y } from '../rules/config';
 import type { Fish, FishKind } from '../rules/types';
+import { frameAt, LOOPS, RES, type LoopName } from './loops';
+import { THING_NAMES, type Order } from './paintings';
 import * as scenery from './scenery';
-import { BLEED } from './viewport';
-import { paintSpecies, sizeOf, SWIMMERS, LOOKS, type Species } from './species';
+import { LENGTH, LOOKS, SWIMMERS, type Species } from './species';
+import { order, type Picture } from './studio';
 
-/** Textures are painted at twice world size so they stay sharp when scaled up. */
-export const RES = 2;
+export { RES };
 export const SLICES = 18;
 export const BACK_RES = 1.5;
+export const SOFT_RES = 0.5;
 /** Horizontal strips of a weed, so it can sway more towards the tip. */
-export const STRIPS = 14;
-
-type Ctx = CanvasRenderingContext2D;
+export const STRIPS = 28;
 
 /** Which portrait a fish wears. A2: looks only. */
 export const speciesOf = (fish: { id: number; kind: FishKind }) => {
@@ -21,54 +20,63 @@ export const speciesOf = (fish: { id: number; kind: FishKind }) => {
 };
 export const textureOf = (fish: { id: number; kind: FishKind }) => speciesOf(fish) ?? fish.kind;
 
-function paint(scene: Phaser.Scene, key: string, width: number, height: number, draw: (c: Ctx) => void) {
-  const texture = scene.textures.createCanvas(key, Math.ceil(width * RES), Math.ceil(height * RES))!;
-  const c = texture.context;
-  c.scale(RES, RES);
-  draw(c);
+/** The texture for a moment of a loop, or the first frame while the rest are still being made. */
+export function frameOf(scene: Phaser.Scene, name: LoopName, time: number) {
+  const key = `${name}${frameAt(name, time)}`;
+  return scene.textures.exists(key) ? key : `${name}0`;
+}
+
+export type Art = Map<string, Picture>;
+type Lake = { width: number; height: number };
+
+/** Orders everything the scene needs before it can open. */
+export async function prepareArt(lake: Lake, signal: AbortSignal): Promise<Art> {
+  const orders: Order[] = [
+    // The longest jobs first, so that they run side by side.
+    { art: 'sky', res: BACK_RES, lake },
+    { art: 'bed', res: BACK_RES, lake },
+    // Open water and the far reef are soft, so they need few pixels.
+    { art: 'far', res: 1, lake },
+    { art: 'water', res: SOFT_RES, lake },
+    ...(Object.keys(LOOPS) as LoopName[]).map((name) => ({ art: `${name}:0`, res: RES })),
+    ...[...Object.keys(scenery.WEEDS), ...THING_NAMES].map((art) => ({ art, res: RES })),
+    ...(Object.keys(LOOKS) as Species[]).map((art) => ({ art, res: (LENGTH[art] * RES) / 200 })),
+  ];
+  return new Map(await Promise.all(orders.map(async (what) => [what.art, await order(what, signal)] as const)));
+}
+
+/** Loop frames are named "octopus0" and so on. */
+function hang(scene: Phaser.Scene, art: string, picture: Picture) {
+  const texture = scene.textures.createCanvas(art.replace(':', ''), picture.width, picture.height)!;
+  texture.context.drawImage(picture, 0, 0);
   texture.refresh();
+  if ('close' in picture) picture.close();
   return texture;
 }
 
-export function createArt(scene: Phaser.Scene, lake: { width: number; height: number }) {
-  // The backgrounds reach past the play area, at a lower resolution to spare memory.
-  const wide = lake.width + 2 * BLEED.x;
-  for (const [key, height, above, draw] of [
-    ['sky', WATER_Y + BLEED.top, BLEED.top, (c: Ctx) => scenery.paintSky(c, lake.width)],
-    ['deep', lake.height - WATER_Y + BLEED.bottom, 0, (c: Ctx) => scenery.paintDeep(c, lake.width, lake.height)],
-  ] as const) {
-    const texture = scene.textures.createCanvas(key, wide * BACK_RES, height * BACK_RES)!;
-    texture.context.scale(BACK_RES, BACK_RES);
-    texture.context.translate(BLEED.x, above);
-    draw(texture.context);
-    texture.refresh();
+export function createArt(scene: Phaser.Scene, art: Art) {
+  for (const [name, picture] of art) {
+    const { width, height } = picture;
+    const texture = hang(scene, name, picture);
+    if (name in scenery.WEEDS) {
+      const step = height / STRIPS;
+      for (let i = 0; i < STRIPS; i++) texture.add(i, 0, 0, i * step, width, Math.min(step + 1.5, height - i * step));
+    }
+    if (name in LOOKS) {
+      // Vertical slices let the body wave without a mesh.
+      const step = width / SLICES;
+      for (let i = 0; i < SLICES; i++) texture.add(i, 0, i * step, 0, Math.min(step + 1.5, width - i * step), height);
+    }
   }
-  for (const [key, size, draw] of [
-    ['boat', scenery.BOAT, scenery.paintBoat],
-    ['fisher', scenery.FISHER, scenery.paintFisher],
-    ['pearl', scenery.PEARL, scenery.paintPearl],
-    ['boot', scenery.BOOT, scenery.paintBoot],
-    ['hook', scenery.HOOK, scenery.paintHook],
-    ['turtle', scenery.TURTLE, scenery.paintTurtle],
-    ['ink', { width: scenery.INK_ART, height: scenery.INK_ART }, scenery.paintInk],
-  ] as const) {
-    paint(scene, key, size.width, size.height, draw);
-  }
-  for (const [weed, { width, height }] of Object.entries(scenery.WEEDS) as [scenery.Weed, { width: number; height: number }][]) {
-    const texture = paint(scene, weed, width, height, scenery.paintWeed[weed]);
-    const step = (height * RES) / STRIPS;
-    for (let i = 0; i < STRIPS; i++) texture.add(i, 0, 0, i * step, width * RES, Math.min(step + 1.5, height * RES - i * step));
-  }
-  for (const species of Object.keys(LOOKS) as Species[]) {
-    const { length, height } = sizeOf(species);
-    const texture = paint(scene, species, length, height, (c) => {
-      c.scale(length / 200, length / 200);
-      paintSpecies(c, species);
-    });
-    // Vertical slices let the body wave without a mesh.
-    const step = (length * RES) / SLICES;
-    for (let i = 0; i < SLICES; i++) {
-      texture.add(i, 0, i * step, 0, Math.min(step + 1.5, length * RES - i * step), Math.ceil(height * RES));
+  // The rest of each loop arrives while the menu is up.
+  const gone = new AbortController();
+  scene.events.once('destroy', () => gone.abort());
+  for (const name of Object.keys(LOOPS) as LoopName[]) {
+    for (let i = 1; i < LOOPS[name].count; i++) {
+      const frame = `${name}:${i}`;
+      order({ art: frame, res: RES }, gone.signal).then((picture) => {
+        if (!gone.signal.aborted) hang(scene, frame, picture);
+      });
     }
   }
 }

@@ -23,7 +23,7 @@ export const EXTRA_SECONDS = 15;
 export const SLOW_WATER = 0.65;
 export const SPAWN_BAND = { top: 170, clearOfBed: 60 };
 /** O1–O3. Times are in seconds. */
-export const OCTOPUS = { fromLevel: 4, radius: 26, speed: 60, first: [6, 16], again: [12, 22] };
+export const OCTOPUS = { fromLevel: 4, radius: 30, speed: 60, first: [6, 16], again: [12, 22] };
 export const INK = { radius: 105, seconds: 10 };
 /** J1, J2. */
 export const JELLY = { fromLevel: 6, twoFromLevel: 8, radius: 22, speed: 22, pulse: 45, stun: 3 };

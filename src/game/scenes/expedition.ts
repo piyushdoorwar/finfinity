@@ -6,8 +6,10 @@ import type { Fish, Game } from '../rules/types';
 import { bindInput } from '../input';
 import type { Session } from '../session';
 import { BLEED, fitZoom } from '../view/viewport';
-import { BACK_RES, createArt, RES, speciesOf, STRIPS, textureOf } from '../view/art';
-import { BOAT, HOOK, INK_ART, JELLY_ART, paintJellyfish, OCTOPUS_ART, paintAnemone, paintOctopus, WEEDS, type Weed } from '../view/scenery';
+import { BACK_RES, createArt, prepareArt, type Art, frameOf, RES, SOFT_RES, speciesOf, STRIPS, textureOf } from '../view/art';
+import { ANEMONE, INK_ART } from '../view/creatures';
+import { BED_ABOVE, BUBBLE, FAR, WEEDS, type Weed } from '../view/scenery';
+import { BOAT, HOOK } from '../view/tackle';
 import type { Audio } from '../view/audio';
 import { detect, watch, type GameEvent, type Seen } from '../view/events';
 import { FishSprite } from '../view/fish';
@@ -26,6 +28,22 @@ interface Particle {
   ring?: boolean;
 }
 
+/** Where on the bed a swimmer's shadow falls, above the floor line. */
+const SHADOW_LINE = 26;
+
+/** A rounded, tapering rod or limb: a dark skin, its own colour, and a lit upper edge. */
+function tube(g: Phaser.GameObjects.Graphics, points: Point[], from: number, to: number, [dark, body, lit]: readonly [number, number, number]) {
+  for (const [colour, scale, lift] of [[dark, 1, 0], [body, 0.72, 0], [lit, 0.26, 0.2]]) {
+    points.forEach((p, i) => {
+      const width = (from + ((to - from) * i) / (points.length - 1)) * scale;
+      const y = p.y - width * lift - (lift ? from * 0.1 : 0);
+      g.fillStyle(colour).fillCircle(p.x, y, width / 2);
+      const next = points[i + 1];
+      if (next) g.lineStyle(width, colour).lineBetween(p.x, y, next.x, next.y + y - p.y);
+    });
+  }
+}
+
 /** Draws the game state and reacts to what happened. It never changes a result. */
 class ExpeditionScene extends Phaser.Scene {
   private controls!: ReturnType<typeof bindInput>;
@@ -33,10 +51,11 @@ class ExpeditionScene extends Phaser.Scene {
   private rig!: Phaser.GameObjects.Graphics;
   private front!: Phaser.GameObjects.Graphics;
   private boat!: Phaser.GameObjects.Image;
+  private boatBack!: Phaser.GameObjects.Image;
   private fisher!: Phaser.GameObjects.Image;
   private fish = new Map<number, FishSprite>();
   private particles: Particle[] = [];
-  private bubbles: { x: number; y: number; size: number; speed: number }[] = [];
+  private bubbles: { x: number; y: number; size: number; speed: number; image: Phaser.GameObjects.Image }[] = [];
   private shown: Game | null = null;
   private seen!: Seen;
   private time_ = 0;
@@ -50,22 +69,28 @@ class ExpeditionScene extends Phaser.Scene {
   private hooks: Phaser.GameObjects.Image[] = [];
   private weeds: { strips: Phaser.GameObjects.Image[]; x: number; phase: number }[] = [];
   private turtle!: Phaser.GameObjects.Image;
-  private anemones!: Phaser.Textures.CanvasTexture;
-  private redraw = 0;
+  private anemones: Phaser.GameObjects.Image[] = [];
+  private shadows!: Phaser.GameObjects.Graphics;
+  private plane!: Phaser.GameObjects.Graphics;
+  private glass!: Phaser.GameObjects.Graphics;
+  private sky: Phaser.GameObjects.Image[] = [];
+  private far!: Phaser.GameObjects.Image;
+  private fronts: { image: Phaser.GameObjects.Image; x: number }[] = [];
+  /** Z9: how far the view leans with the aim, from -1 to 1. */
+  private lean = 0;
   private octopus!: Phaser.GameObjects.Image;
-  private octopusArt!: Phaser.Textures.CanvasTexture;
   private clouds: Phaser.GameObjects.Image[] = [];
   private jellies: Phaser.GameObjects.Image[] = [];
-  private jellyArt!: Phaser.Textures.CanvasTexture;
   /** How far the streaks have been carried. */
   private flow = 0;
   private stunned = 0;
+  private schools!: Phaser.GameObjects.Graphics;
   /** The size of the lake this renderer painted. */
   private lake!: { width: number; height: number };
   private origin!: Point;
   private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  constructor(private session: Session, private stage: HTMLElement, private audio: Audio) {
+  constructor(private session: Session, private stage: HTMLElement, private audio: Audio, private art: Art) {
     super('expedition');
   }
 
@@ -73,17 +98,25 @@ class ExpeditionScene extends Phaser.Scene {
     const { width, height } = this.session.game;
     this.lake = { width, height };
     this.origin = originOf(this.session.game);
-    createArt(this, this.lake);
-    this.octopusArt = this.textures.createCanvas('octopus', OCTOPUS_ART.width * RES, OCTOPUS_ART.height * RES)!;
-    this.jellyArt = this.textures.createCanvas('jellyfish', JELLY_ART.width * RES, JELLY_ART.height * RES)!;
-    this.octopus = this.add.image(0, 0, 'octopus').setScale(1 / RES).setDepth(3.5).setVisible(false);
+    createArt(this, this.art);
+    this.octopus = this.add.image(0, 0, 'octopus0').setScale(1 / RES).setDepth(3.5).setVisible(false);
     this.frame();
     this.scale.on('resize', this.frame, this);
     this.add.image(-BLEED.x, -BLEED.top, 'sky').setOrigin(0).setScale(1 / BACK_RES);
-    this.add.image(-BLEED.x, WATER_Y, 'deep').setOrigin(0).setScale(1 / BACK_RES);
+    this.add.image(-BLEED.x, WATER_Y, 'water').setOrigin(0).setScale(1 / SOFT_RES);
+    this.sky = [0, 1, 2, 3, 4].map(() => this.add.image(0, 0, 'cloud').setDepth(0.1).setAlpha(0.95));
+    const floor = this.lake.height;
+    // A little wider than the view, so that its ends stay hidden as it shifts.
+    this.far = this.add.image(this.lake.width / 2, floor - FAR, 'far').setOrigin(0.5, 0).setScale(1.03, 1).setDepth(0.3);
+    this.schools = this.add.graphics().setDepth(0.5);
+    this.add.image(-BLEED.x, floor - BED_ABOVE, 'bed').setOrigin(0).setScale(1 / BACK_RES).setDepth(0.8);
+    this.shadows = this.add.graphics().setDepth(0.9);
     this.behind = this.add.graphics().setDepth(1);
-    this.boat = this.add.image(this.origin.x - 6, WATER_Y, 'boat').setOrigin(0.5, BOAT.waterline / BOAT.height).setScale(1 / RES).setDepth(5);
+    this.plane = this.add.graphics().setDepth(1.1);
+    this.boatBack = this.add.image(0, 0, 'boatback').setOrigin(0.5, BOAT.waterline / BOAT.height).setDepth(3.9);
+    this.boat = this.add.image(0, 0, 'boat').setOrigin(0.5, BOAT.waterline / BOAT.height).setDepth(5);
     this.fisher = this.add.image(this.origin.x - 28, WATER_Y, 'fisher').setOrigin(0.5, 1).setScale(1 / RES).setDepth(4);
+    this.glass = this.add.graphics().setDepth(5.2);
     this.rig = this.add.graphics().setDepth(6);
     this.hooks = [0, 1].map(() => this.add.image(0, 0, 'hook').setOrigin(0.4, HOOK.bendY / HOOK.height).setScale(1 / RES).setDepth(6.5));
     this.plant();
@@ -94,6 +127,7 @@ class ExpeditionScene extends Phaser.Scene {
         y: WATER_Y + Math.random() * (this.lake.height - WATER_Y),
         size: 1 + Math.random() * 2.6,
         speed: 8 + Math.random() * 22,
+        image: this.add.image(0, 0, 'bubble').setDepth(1.3),
       });
     }
     this.controls = bindInput(this.stage, this.game.canvas, this.session);
@@ -109,28 +143,41 @@ class ExpeditionScene extends Phaser.Scene {
 
   /** Scenery that moves. It sits behind the fish and cannot be caught. */
   private plant() {
-    this.turtle = this.add.image(-120, 250, 'turtle').setScale(1 / RES).setAlpha(0.55).setTint(0x8fd0d8).setDepth(1.2);
-    const beds: [Weed, number, number][] = [
-      ['kelp', 14, 1], ['eelgrass', 112, 0.9], ['branching', 168, 0.8], ['eelgrass', 300, 0.55], ['branching', 352, 0.6],
-      ['eelgrass', 468, 0.7], ['branching', 588, 0.75], ['eelgrass', 700, 0.95], ['kelp', 790, 0.85],
+    this.turtle = this.add.image(-120, 250, 'turtle0').setScale(1 / RES).setAlpha(0.8).setTint(0x9fd4dc).setDepth(1.2);
+    // [plant, place, size, how far back on the bed]
+    const beds: [Weed, number, number, number][] = [
+      ['eelgrass', 468, 0.5, 42], ['eelgrass', 300, 0.55, 36], ['branching', 588, 0.6, 32], ['branching', 352, 0.6, 24], ['branching', 168, 0.8, 18],
+      ['eelgrass', 112, 0.9, 6], ['eelgrass', 700, 0.95, 6], ['kelp', 14, 1, 6], ['kelp', 790, 0.85, 6],
       // Kelp curtains mark where the fish turn back.
-      ['kelp', -14, 1.5], ['kelp', -52, 1.15], ['eelgrass', -120, 1.2], ['kelp', -230, 1.3], ['branching', -330, 1.1], ['kelp', -450, 1.6],
-      ['kelp', 816, 1.45], ['kelp', 858, 1.1], ['eelgrass', 930, 1.25], ['kelp', 1040, 1.35], ['branching', 1140, 1.1], ['kelp', 1260, 1.6],
+      ['kelp', -14, 1.5, 6], ['kelp', -52, 1.15, 12], ['eelgrass', -120, 1.2, 6], ['kelp', -230, 1.3, 6], ['branching', -330, 1.1, 6], ['kelp', -450, 1.6, 6],
+      ['kelp', 816, 1.45, 6], ['kelp', 858, 1.1, 12], ['eelgrass', 930, 1.25, 6], ['kelp', 1040, 1.35, 6], ['branching', 1140, 1.1, 6], ['kelp', 1260, 1.6, 6],
     ];
     const across = this.lake.width / 800;
     const floor = this.lake.height;
-    beds.forEach(([weed, at, scale], n) => {
+    const pools = this.add.graphics().setDepth(0.85);
+    const pool = (x: number, y: number, wide: number) => {
+      for (const [k, alpha] of [[1, 0.12], [0.72, 0.16], [0.44, 0.2]]) pools.fillStyle(0x08202f, alpha).fillEllipse(x, y, wide * k, wide * 0.24 * k);
+    };
+    beds.forEach(([weed, at, scale, back], n) => {
       // Inner beds spread across the lake; the curtains stay just outside its sides.
       const x = at < 0 ? at : at > 800 ? at - 800 + this.lake.width : at * across;
-      const { height } = WEEDS[weed];
+      const { width, height } = WEEDS[weed];
+      pool(x, floor - back, width * scale * 1.1);
       const strips = Array.from({ length: STRIPS }, (_, i) => {
-        const y = floor - 6 - height * scale * (1 - i / STRIPS);
-        return this.add.image(x, y, weed, i).setOrigin(0.5, 0).setScale(scale / RES).setDepth(1.5);
+        const y = floor - back - height * scale * (1 - i / STRIPS);
+        return this.add.image(x, y, weed, i).setOrigin(0.5, 0).setScale(scale / RES).setDepth(1.5).setTint(back > 20 ? 0xa8cdd4 : 0xffffff);
       });
       this.weeds.push({ strips, x, phase: n * 1.3 });
     });
-    this.anemones = this.textures.createCanvas('anemones', this.lake.width * RES, 100 * RES)!;
-    this.add.image(0, floor - 100, 'anemones').setOrigin(0).setScale(1 / RES).setDepth(1.6);
+    // Z4: weeds close to the eye, only beyond the sides of the play area.
+    for (const [x, flip, scale] of [[-18, false, 1], [-230, true, 1.3], [this.lake.width + 18, true, 1], [this.lake.width + 230, false, 1.3]] as const) {
+      const image = this.add.image(x, floor + 40, 'front').setOrigin(flip === x < 0 ? 0.5 : x < 0 ? 0.85 : 0.15, 1).setScale(scale / RES).setFlipX(flip).setDepth(5.5);
+      this.fronts.push({ image, x });
+    }
+    for (const [at, scale, up] of [[0.12, 1, 6], [0.84, 0.78, 10]]) {
+      pool(this.lake.width * at, floor - up, 84 * scale);
+      this.anemones.push(this.add.image(this.lake.width * at, floor - up, 'anemone0').setOrigin(0.5, ANEMONE.foot / ANEMONE.height).setScale(scale / RES).setFlipX(scale < 1).setDepth(1.6));
+    }
   }
 
   private drawScenery(seconds: number) {
@@ -141,19 +188,31 @@ class ExpeditionScene extends Phaser.Scene {
         strip.x = weed.x + (Math.sin(t * 1.1 + weed.phase + up * 2.4) * 11 + this.session.game.current * 22) * up * up;
       });
     }
+    // Far-off schools: small, faint and slow.
+    const g = this.schools.clear();
+    const across = this.lake.width + 2 * BLEED.x;
+    for (let school = 0; school < 3; school++) {
+      const way = school % 2 ? -1 : 1;
+      const lead = ((((t * (9 + school * 4) * way + school * 520) % across) + across) % across) - BLEED.x;
+      const depth = WATER_Y + (this.lake.height - WATER_Y) * (0.22 + school * 0.24);
+      for (let i = 0; i < 11; i++) {
+        const x = lead - way * ((i * 37) % 120);
+        const y = depth + ((i * 29) % 56) + Math.sin(t * 1.5 + i) * 3;
+        g.fillStyle(0x042a45, 0.24).fillEllipse(x, y, 17, 6.5);
+        g.fillTriangle(x - way * 7, y, x - way * 14, y - 4, x - way * 14, y + 4);
+      }
+    }
     // It crosses now and then, left to right.
     const x = ((t * 17 + 700) % (this.lake.width + 2 * BLEED.x)) - BLEED.x;
     this.turtle.setPosition(x, 250 + Math.sin(t * 0.5) * 26).setRotation(Math.sin(t * 1.6) * 0.07);
-    // Twenty redraws a second are plenty for drifting arms.
-    this.redraw -= seconds;
-    if (this.redraw > 0 && t > 0) return;
-    this.redraw = 0.05;
-    const c = this.anemones.context;
-    c.setTransform(RES, 0, 0, RES, 0, 0);
-    c.clearRect(0, 0, this.lake.width, 100);
-    paintAnemone(c, this.lake.width * 0.12, 92, 52, t);
-    paintAnemone(c, this.lake.width * 0.84, 90, 40, t + 2);
-    this.anemones.refresh();
+    this.turtle.setTexture(frameOf(this, 'turtle', t));
+    this.anemones.forEach((image, i) => image.setTexture(frameOf(this, 'anemone', t + i * 2)));
+    if (this.calm) return;
+    // Far things move against the aim a little, near things with it.
+    this.lean += (Math.cos(this.session.game.aim) - this.lean) * Math.min(1, seconds * 2.5);
+    this.far.x = this.lake.width / 2 - this.lean * 9;
+    this.schools.x = -this.lean * 6;
+    for (const { image, x: home } of this.fronts) image.x = home + this.lean * 14;
   }
 
   update() {
@@ -196,16 +255,32 @@ class ExpeditionScene extends Phaser.Scene {
     this.cheer = 0;
   }
 
+  /** Z7: a swimmer's shadow on the bed: wide and faint from high up, small and dark near by. */
+  private shadow(x: number, y: number, size: number) {
+    const near = 1 - (this.lake.height - SHADOW_LINE - y) / 330;
+    if (near <= 0) return;
+    for (const [k, alpha] of [[1, 0.1], [0.75, 0.13], [0.5, 0.15]]) {
+      const wide = size * (2.5 - near) * k;
+      this.shadows.fillStyle(0x06202f, alpha * near).fillEllipse(x, this.lake.height - SHADOW_LINE, wide, wide * 0.24);
+    }
+  }
+
+  /** Z9: deeper swimmers take on the colour of the water. */
+  private deepTint(y: number) {
+    const deep = Math.min(1, Math.max(0, (y - WATER_Y - 60) / (this.lake.height - WATER_Y - 60)));
+    return Phaser.Display.Color.GetColor(255 - 70 * deep, 255 - 34 * deep, 255 - 8 * deep);
+  }
+
   private drawOctopus(game: Game) {
     const { octopus } = game;
     this.octopus.setVisible(octopus !== null);
     if (octopus) {
-      const c = this.octopusArt.context;
-      c.setTransform(RES, 0, 0, RES, 0, 0);
-      c.clearRect(0, 0, OCTOPUS_ART.width, OCTOPUS_ART.height);
-      paintOctopus(c, this.time_);
-      this.octopusArt.refresh();
-      this.octopus.setPosition(octopus.x, octopus.y).setFlipX(octopus.vx < 0);
+      this.octopus
+        .setTexture(frameOf(this, 'octopus', this.time_))
+        .setPosition(octopus.x, octopus.y)
+        .setFlipX(octopus.vx < 0)
+        .setTint(this.deepTint(octopus.y));
+      this.shadow(octopus.x, octopus.y, 40);
     }
     // The ink billows out, hangs, and thins away in its last moments.
     game.ink.forEach((cloud, i) => {
@@ -223,16 +298,10 @@ class ExpeditionScene extends Phaser.Scene {
   }
 
   private drawJellies(game: Game) {
-    if (game.jellies.length) {
-      const c = this.jellyArt.context;
-      c.setTransform(RES, 0, 0, RES, 0, 0);
-      c.clearRect(0, 0, JELLY_ART.width, JELLY_ART.height);
-      paintJellyfish(c, this.time_);
-      this.jellyArt.refresh();
-    }
     game.jellies.forEach((jelly, i) => {
-      const image = (this.jellies[i] ??= this.add.image(0, 0, 'jellyfish').setOrigin(0.5, 0.32).setScale(1 / RES).setDepth(3.4));
-      image.setVisible(true).setPosition(jelly.x, jelly.y).setRotation((jelly.vx > 0 ? 1 : -1) * 0.12);
+      const image = (this.jellies[i] ??= this.add.image(0, 0, 'jellyfish0').setOrigin(0.5, 0.29).setScale(1 / RES).setDepth(3.4));
+      this.shadow(jelly.x, jelly.y, 24);
+      image.setTexture(frameOf(this, 'jellyfish', this.time_ + i)).setVisible(true).setPosition(jelly.x, jelly.y).setRotation((jelly.vx > 0 ? 1 : -1) * 0.12);
     });
     this.jellies.slice(game.jellies.length).forEach((image) => image.setVisible(false));
   }
@@ -303,7 +372,7 @@ class ExpeditionScene extends Phaser.Scene {
   private toCrate(fish: { id: number; kind: Fish['kind'] }) {
     const image = this.add.image(this.origin.x, this.origin.y - 12, textureOf(fish)).setScale(0.8 / RES).setDepth(8);
     const from = { x: image.x, y: image.y };
-    const to = { x: this.origin.x - 52, y: WATER_Y - 18 };
+    const to = { x: this.origin.x - 64, y: WATER_Y - 32 };
     this.tweens.addCounter({
       from: 0,
       to: 1,
@@ -351,15 +420,13 @@ class ExpeditionScene extends Phaser.Scene {
 
   private drawWater(seconds: number) {
     const g = this.behind.clear();
+    this.shadows.clear();
     const t = this.calm ? this.time_ * 0.25 : this.time_;
     // Clouds.
-    for (const [offset, y, scale, speed] of [[60, 28, 1, 6], [330, 18, 0.7, 4], [590, 52, 0.55, 8], [-340, 40, 0.8, 5], [1050, 24, 0.9, 7]]) {
+    [[60, 24, 0.62, 6], [330, 14, 0.44, 4], [590, 46, 0.34, 8], [-340, 34, 0.5, 5], [1050, 20, 0.56, 7]].forEach(([offset, y, scale, speed], i) => {
       const x = ((offset + BLEED.x + t * speed) % (this.lake.width + 2 * BLEED.x)) - BLEED.x;
-      g.fillStyle(0xffffff, 0.85);
-      for (const [dx, dy, r] of [[-22, 4, 13], [-4, -4, 19], [18, 2, 15], [34, 7, 9]]) {
-        g.fillEllipse(x + dx * scale, y + dy * scale, r * 2.4 * scale, r * 1.5 * scale);
-      }
-    }
+      this.sky[i].setPosition(x, y).setScale(scale / RES);
+    });
     // Light rays.
     for (let i = -4; i < 10; i++) {
       const x = 60 + i * 135 + Math.sin(t * 0.35 + i * 1.7) * 30;
@@ -386,21 +453,39 @@ class ExpeditionScene extends Phaser.Scene {
         b.y = this.lake.height - 10;
         b.x = Math.random() * this.lake.width;
       }
-      const x = b.x + Math.sin(t * 2 + b.speed) * 3;
-      g.lineStyle(0.8, 0xdffaff, 0.5).strokeCircle(x, b.y, b.size);
-      g.fillStyle(0xffffff, 0.55).fillCircle(x - b.size * 0.3, b.y - b.size * 0.3, b.size * 0.25);
+      b.image.setPosition(b.x + Math.sin(t * 2 + b.speed) * 3, b.y).setScale((b.size * 2.4) / (BUBBLE * RES));
     }
     for (let i = 0; i < 40; i++) {
       const x = (i * 97 + t * (3 + (i % 5))) % this.lake.width;
       const y = WATER_Y + 20 + ((i * 53) % (this.lake.height - 150)) + Math.sin(t * 0.7 + i) * 6;
       g.fillStyle(0xd9fff6, 0.25).fillCircle(x, y, 1);
     }
-    // Surface.
+    // Z8: the surface runs from the far shore to a near edge, with the boat in it.
+    const right = this.lake.width + BLEED.x;
+    const p = this.plane.clear();
+    const FAR_EDGE = WATER_Y - 11;
+    for (const [i, colour] of [0xa9dfe6, 0x86d3da, 0x62c8cd, 0x45bfc4].entries()) p.fillStyle(colour).fillRect(-BLEED.x, FAR_EDGE + i * 3, right + BLEED.x, 6);
+    p.fillStyle(0x2c6a52, 0.35).fillRect(-BLEED.x, FAR_EDGE, right + BLEED.x, 2.5);
+    // Ripples on the plane: finer further off.
+    for (let i = 0; i < 90; i++) {
+      const k = ((i * 37) % 100) / 100;
+      const x = ((i * 211 + t * (4 + k * 10)) % (right + BLEED.x)) - BLEED.x;
+      p.lineStyle(0.7 + k * 0.9, i % 3 ? 0xf2ffff : 0x1f8f9e, (i % 3 ? 0.5 : 0.4) * (0.6 + 0.4 * Math.sin(t * 2 + i))).lineBetween(x, FAR_EDGE + 2 + k * 9, x + 6 + k * 20, FAR_EDGE + 2 + k * 9);
+    }
     const surface: Phaser.Math.Vector2[] = [];
-    for (let x = -BLEED.x; x <= this.lake.width + BLEED.x; x += 10) surface.push(new Phaser.Math.Vector2(x, this.wave(x)));
-    g.fillStyle(0x35c4b4, 1);
-    g.fillPoints([...surface, new Phaser.Math.Vector2(this.lake.width + BLEED.x, WATER_Y + 8), new Phaser.Math.Vector2(-BLEED.x, WATER_Y + 8)], true);
-    g.lineStyle(2.5, 0xf2ffff, 0.85).strokePoints(surface);
+    for (let x = -BLEED.x; x <= right; x += 10) surface.push(new Phaser.Math.Vector2(x, this.wave(x) + 2));
+    // Looking through the near edge: what is below it is veiled by water.
+    const w = this.glass.clear();
+    for (const [depth, alpha] of [[7, 0.12], [13, 0.09], [19, 0.07], [25, 0.05], [31, 0.04]]) {
+      w.fillStyle(0x2fb4c4, alpha).fillPoints([...surface, new Phaser.Math.Vector2(right, WATER_Y + depth), new Phaser.Math.Vector2(-BLEED.x, WATER_Y + depth)], true);
+    }
+    w.lineStyle(3.4, 0x1a93a4, 0.5).strokePoints(surface.map((s) => new Phaser.Math.Vector2(s.x, s.y + 2.4)));
+    w.lineStyle(2, 0xf6ffff, 0.92).strokePoints(surface);
+    // Foam gathers where the hull meets the water.
+    for (let i = 0; i < 17; i++) {
+      const x = this.origin.x - 78 + i * 9.2;
+      w.fillStyle(0xffffff, 0.5 + 0.25 * Math.sin(t * 3 + i * 2)).fillEllipse(x, this.wave(x) + 2.4, 9 + 4 * Math.sin(t * 2 + i), 2.6);
+    }
   }
 
   private drawFish(game: Game, seconds: number) {
@@ -417,6 +502,8 @@ class ExpeditionScene extends Phaser.Scene {
       // Nose follows the climb or dive.
       const tilt = FISH[fish.kind].dip ? Math.cos(game.tick / 60 * 1.7 + fish.id * 2) * 0.28 : 0;
       sprite.update(seconds, x, y, heading, Math.abs(fish.vx), hooked, this.calm, near * 2, tilt);
+      sprite.shade(this.deepTint(y));
+      this.shadow(x, y, FISH[fish.kind].radius * 1.7);
     };
     for (const fish of game.fish) show(fish, fish.x, fish.y, false);
     // The hook is in the mouth, so the body hangs below it.
@@ -442,6 +529,8 @@ class ExpeditionScene extends Phaser.Scene {
   private drawThing(fish: Fish, x: number, y: number, hooked: boolean) {
     let image = this.things.get(fish.id);
     if (!image) this.things.set(fish.id, (image = this.add.image(x, y, fish.kind).setScale(1 / RES).setDepth(2)));
+    if (y > WATER_Y) this.shadow(x, y, FISH[fish.kind].radius * 1.6);
+    image.setTint(this.deepTint(y));
     const sway = Math.sin(this.time_ * (hooked ? 7 : 1.4) + fish.id) * (hooked ? 0.3 : fish.kind === 'boot' ? 0.14 : 0);
     image.setPosition(x, y).setRotation(sway);
     // The pearl glints now and then.
@@ -459,9 +548,11 @@ class ExpeditionScene extends Phaser.Scene {
     const roll = Math.sin(this.time_ * 1.2) * (this.calm ? 0.008 : 0.03);
     const dip = this.dip.step(0, seconds);
     this.windUp = Math.max(0, this.windUp - seconds);
-    this.boat.setPosition(this.origin.x - 6, WATER_Y + bob + dip * 0.5).setRotation(roll + dip * 0.004);
-    // Squash on a heavy landing.
-    this.boat.setScale((1 + dip * 0.006) / RES, (1 - dip * 0.006) / RES);
+    for (const side of [this.boatBack, this.boat]) {
+      side.setPosition(this.origin.x - 6, WATER_Y + bob + dip * 0.5).setRotation(roll + dip * 0.004);
+      // Squash on a heavy landing.
+      side.setScale((1 + dip * 0.006) / RES, (1 - dip * 0.006) / RES);
+    }
     const jump = this.cheer > 0 ? Math.abs(Math.sin(this.cheer * 12)) * 7 : 0;
     const seat = WATER_Y - 6 + bob + dip * 0.5 - jump;
     this.fisher.setPosition(this.origin.x - 28, seat).setRotation(roll);
@@ -472,14 +563,27 @@ class ExpeditionScene extends Phaser.Scene {
     // A wind-up: the rod draws back before it whips forward.
     const draw = this.windUp / 0.16;
     const bend = this.bend.step(load, seconds);
-    const tip: Point = { x: this.origin.x + bend * 3 - draw * 26, y: this.origin.y - 24 + bend * 8 - draw * 10 };
-    const hand: Point = { x: this.origin.x - 16, y: seat - 14 };
+    const tip: Point = { x: this.origin.x + bend * 3 - draw * 26, y: this.origin.y - 40 + bend * 12 - draw * 6 };
+    const hand: Point = { x: this.origin.x - 7 - draw * 5, y: seat - 18 - draw * 3 };
     const g = this.rig.clear();
-    const rod = lineCurve(hand, tip, -9 - bend * 3, 10).map((p) => new Phaser.Math.Vector2(p.x, p.y));
-    g.lineStyle(3, 0x4a2a12).strokePoints(rod);
-    g.lineStyle(5, 0xc77f16).lineBetween(this.origin.x - 27, seat - 20, hand.x, hand.y);
-    g.fillStyle(0xe8b48c).fillCircle(hand.x, hand.y, 3.4);
-    g.fillStyle(0x30363d).fillCircle(hand.x + 5, hand.y - 2, 3);
+    const shoulder: Point = { x: this.origin.x - 21, y: seat - 24 };
+    const elbow: Point = { x: this.origin.x - 17 - draw * 4, y: seat - 11 };
+    // Butt, cork grip, then the tapering blank with its line guides.
+    const rod = lineCurve(hand, tip, -5 - bend * 5, 12);
+    const butt: Point = { x: hand.x - 5, y: hand.y + 9 };
+    tube(g, rod, 3.2, 1.3, [0x2a140a, 0x8a4a22, 0xf0b878]);
+    tube(g, [butt, hand, rod[1]], 4, 3.4, [0x6b4522, 0xd2a468, 0xffe6b8]);
+    for (const i of [4, 7, 10]) g.lineStyle(0.8, 0xdfe7ec).strokeCircle(rod[i].x + 1.4, rod[i].y + 0.6, 1.2);
+    const reel: Point = { x: hand.x + 2.4, y: hand.y + 4.6 };
+    g.fillStyle(0x1a2229).fillCircle(reel.x, reel.y, 4);
+    g.fillStyle(0x8d9ba5).fillCircle(reel.x, reel.y, 3.1);
+    g.fillStyle(0xe9f0f4).fillEllipse(reel.x - 0.9, reel.y - 1.2, 2.6, 1.6);
+    const crank = this.time_ * (line.phase === 'returning' ? 16 : 0);
+    g.lineStyle(1.2, 0x1a2229).lineBetween(reel.x, reel.y, reel.x + Math.cos(crank) * 4.6, reel.y + Math.sin(crank) * 4.6);
+    g.fillStyle(0xc98a3a).fillCircle(reel.x + Math.cos(crank) * 4.6, reel.y + Math.sin(crank) * 4.6, 1.4);
+    // A sleeved arm, bent at the elbow, with the hand round the grip.
+    tube(g, [shoulder, { x: (shoulder.x + elbow.x) / 2 - 0.6, y: (shoulder.y + elbow.y) / 2 }, elbow, { x: (elbow.x + hand.x) / 2, y: (elbow.y + hand.y) / 2 + 0.8 }], 8, 6.4, [0x1a3a56, 0x3d6f96, 0x9cc8e6]);
+    tube(g, [{ x: (elbow.x + hand.x) / 2 + 1, y: (elbow.y + hand.y) / 2 + 0.4 }, hand], 4.8, 5.4, [0x8e5636, 0xe8ae84, 0xffe0c4]);
 
     const end: Point = line.phase === 'ready' ? { x: tip.x, y: WATER_Y - 6 + Math.sin(this.time_ * 3) * 1.5 } : { x: line.x, y: line.y };
     const sag = line.phase === 'casting' ? 14 : line.phase === 'returning' && !holding ? 5 : 0;
@@ -548,8 +652,10 @@ class ExpeditionScene extends Phaser.Scene {
         .setScale(1 / RES)
         .setFlipX(i === 1);
     });
-    g.fillStyle(0x6b4a10).fillCircle(centre.x, centre.y, 4.5);
-    g.fillStyle(0xffc94a).fillCircle(centre.x, centre.y, 3.2);
+    g.fillStyle(0x4a300a).fillCircle(centre.x, centre.y, 4.8);
+    g.fillStyle(0xc98a1e).fillCircle(centre.x, centre.y, 3.9);
+    g.fillStyle(0xffd66a).fillCircle(centre.x - 0.5, centre.y - 0.7, 2.7);
+    g.fillStyle(0xffffff).fillCircle(centre.x - 1.2, centre.y - 1.6, 1);
   }
 
   private drawParticles(seconds: number) {
@@ -572,23 +678,30 @@ export function startRenderer(stage: HTMLElement, session: Session, audio: Audio
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     return { width: Math.round(stage.clientWidth * ratio), height: Math.round(stage.clientHeight * ratio) };
   };
-  const game = new Phaser.Game({
-    type: Phaser.AUTO,
-    parent: stage,
-    ...size(),
-    banner: false,
-    audio: { noAudio: true },
-    scale: { mode: Phaser.Scale.NONE },
-    scene: new ExpeditionScene(session, stage, audio),
-  });
+  let game: Phaser.Game | undefined;
   const observer = new ResizeObserver(() => {
     const { width, height } = size();
-    if (width && height && game.isBooted) game.scale.resize(width, height);
+    if (width && height && game?.isBooted) game.scale.resize(width, height);
   });
-  observer.observe(stage);
-  return () => {
+  const closed = new AbortController();
+  const ready = prepareArt(session.game, closed.signal).then((art) => {
+    if (closed.signal.aborted) return;
+    game = new Phaser.Game({
+      type: Phaser.AUTO,
+      parent: stage,
+      ...size(),
+      banner: false,
+      audio: { noAudio: true },
+      scale: { mode: Phaser.Scale.NONE },
+      scene: new ExpeditionScene(session, stage, audio, art),
+    });
+    observer.observe(stage);
+  });
+  const stop = () => {
+    closed.abort();
     delete stage.dataset.ready;
     observer.disconnect();
-    game.destroy(true);
+    game?.destroy(true);
   };
+  return { ready, stop };
 }

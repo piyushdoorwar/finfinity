@@ -1,5 +1,6 @@
 /** Fish portraits, painted from reference photos. Pure canvas, so menus can use them too. */
 import type { FishKind } from '../rules/types';
+import { solid } from './relief';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -52,7 +53,13 @@ export const blob = (c: Ctx, x: number, y: number, rx: number, ry: number, style
   c.fill();
 };
 
-const speckle = (c: Ctx, seed: number, count: number, x0: number, x1: number, y0: number, y1: number, size: number, colour: string) => {
+export const gradient = (c: Ctx, y0: number, y1: number, ...stops: string[]) => {
+  const g = c.createLinearGradient(0, y0, 0, y1);
+  stops.forEach((colour, i) => g.addColorStop(i / (stops.length - 1), colour));
+  return g;
+};
+
+export const speckle = (c: Ctx, seed: number, count: number, x0: number, x1: number, y0: number, y1: number, size: number, colour: string) => {
   const r = scatter(seed);
   for (let i = 0; i < count; i++) blob(c, x0 + r() * (x1 - x0), y0 + r() * (y1 - y0), size * (0.4 + r()), size * (0.3 + r() * 0.8), colour, r() * 3);
 };
@@ -285,74 +292,79 @@ export const SWIMMERS: Partial<Record<FishKind, Species[]>> = {
 export function paintSpecies(c: Ctx, species: Species) {
   const look: Look = LOOKS[species];
   const h = look.height;
-  const body = new Path2D(look.body);
+  const box = [0, 0, 200, h] as const;
   c.lineJoin = 'round';
   c.lineCap = 'round';
 
-  const fin = (d: string) => {
-    const g = c.createLinearGradient(100, h / 2, 0, 0);
+  const fin = (l: Ctx, d: string) => {
+    const g = l.createLinearGradient(100, h / 2, 0, 0);
     g.addColorStop(0, look.fin[0]);
     g.addColorStop(1, look.fin[1]);
-    fill(c, d, g, look.edge, 1.4);
-    // Fin rays fan out from the body.
-    c.save();
-    c.clip(new Path2D(d));
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      line(c, `M110 ${h / 2} l${Math.cos(a) * 180} ${Math.sin(a) * 180}`, 'rgba(255,255,255,0.28)', 1);
+    fill(l, d, g, look.edge, 1.2);
+    // Fin rays fan out from the body: a raised spine with a fold beside each.
+    l.save();
+    l.clip(new Path2D(d));
+    for (let i = 0; i < 64; i++) {
+      const a = (i / 64) * Math.PI * 2;
+      line(l, `M110 ${h / 2} l${Math.cos(a) * 180} ${Math.sin(a) * 180}`, i % 2 ? 'rgba(255,255,255,0.3)' : 'rgba(30,10,10,0.2)', 1.5);
     }
-    c.restore();
+    l.restore();
   };
-  look.fins.forEach(fin);
-  if (look.finMarks) {
-    c.save();
+  solid(c, box, { bulge: 5, depth: 0.8, detail: 1.1, gloss: 0.3 }, (l) => {
+    look.fins.forEach((d) => fin(l, d));
+    if (!look.finMarks) return;
     const all = new Path2D();
     look.fins.forEach((d) => all.addPath(new Path2D(d)));
-    c.clip(all);
-    look.finMarks(c);
-    c.restore();
-  }
+    l.save();
+    l.clip(all);
+    look.finMarks(l);
+    l.restore();
+  });
 
-  const skin = c.createLinearGradient(0, h * 0.14, 0, h * 0.86);
-  look.skin.forEach((colour, i) => skin.addColorStop(i / (look.skin.length - 1), colour));
-  c.fillStyle = skin;
-  c.fill(body);
-
-  c.save();
-  c.clip(body);
-  look.marks?.(c);
-  if (look.scales) {
-    const s = look.scales;
-    for (let row = 0, y = 0; y < h; row++, y += s * 0.8) {
-      for (let x = 44 + (row % 2) * s * 0.5; x < 152; x += s) {
-        line(c, `M${x} ${y - s * 0.55} a${s * 0.6} ${s * 0.6} 0 0 0 0 ${s * 1.1}`, 'rgba(30,20,0,0.28)', 1);
-        line(c, `M${x + 1.6} ${y - s * 0.4} a${s * 0.5} ${s * 0.5} 0 0 0 0 ${s * 0.8}`, 'rgba(255,250,210,0.3)', 0.9);
+  solid(c, box, { bulge: h * 0.24, detail: 0.9, gloss: 0.7, shine: 30, shadow: 3 }, (l) => {
+    const skin = l.createLinearGradient(0, h * 0.14, 0, h * 0.86);
+    look.skin.forEach((colour, i) => skin.addColorStop(i / (look.skin.length - 1), colour));
+    fill(l, look.body, skin);
+    l.save();
+    l.clip(new Path2D(look.body));
+    look.marks?.(l);
+    if (look.scales) {
+      const s = look.scales;
+      for (let row = 0, y = 0; y < h; row++, y += s * 0.8) {
+        for (let x = 44 + (row % 2) * s * 0.5; x < 152; x += s) {
+          line(l, `M${x} ${y - s * 0.55} a${s * 0.6} ${s * 0.6} 0 0 0 0 ${s * 1.1}`, 'rgba(30,20,0,0.3)', 1.1);
+          line(l, `M${x + 1.8} ${y - s * 0.4} a${s * 0.5} ${s * 0.5} 0 0 0 0 ${s * 0.8}`, 'rgba(255,250,210,0.34)', 1);
+        }
       }
-    }
-  }
-  // Light from above: a dark back, a sheen along the flank and a shaded belly edge.
-  const shade = c.createLinearGradient(0, h * 0.12, 0, h * 0.9);
-  shade.addColorStop(0, 'rgba(0,10,30,0.42)');
-  shade.addColorStop(0.3, 'rgba(255,255,255,0.12)');
-  shade.addColorStop(0.55, 'rgba(255,255,255,0)');
-  shade.addColorStop(1, 'rgba(0,20,40,0.3)');
-  c.fillStyle = shade;
-  c.fillRect(0, 0, 200, h);
-  blob(c, 120, h * 0.34, 52, h * 0.07, 'rgba(255,255,255,0.22)', 0.06);
-  c.restore();
+    } else speckle(l, 15, 260, 44, 196, 8, h - 8, 0.8, 'rgba(255,255,255,0.22)');
+    // The back is darker than the belly, as on any fish.
+    l.fillStyle = gradient(l, h * 0.12, h * 0.5, 'rgba(0,10,30,0.34)', 'rgba(0,10,30,0)');
+    l.fillRect(0, 0, 200, h);
+    // The gill plate stands a little proud of the flank.
+    l.translate(-3, 0);
+    line(l, look.gill, 'rgba(0,10,25,0.3)', 5);
+    l.translate(5, 0);
+    line(l, look.gill, 'rgba(255,255,255,0.4)', 2.4);
+    l.translate(-2, 0);
+    line(l, look.gill, 'rgba(0,0,0,0.4)', 1.4);
+    line(l, look.mouth, look.edge, 2.6);
+    l.restore();
+    line(l, look.body, look.edge, 1);
+  });
 
-  c.strokeStyle = look.edge;
-  c.lineWidth = 1.6;
-  c.stroke(body);
-  line(c, look.gill, 'rgba(0,0,0,0.35)', 2);
-  line(c, look.mouth, look.edge, 2.4);
-  c.globalAlpha = 0.85;
-  fin(look.pectoral);
-  c.globalAlpha = 1;
+  // The near fin floats clear of the body and shades it.
+  solid(c, box, { bulge: 5, detail: 1.1, gloss: 0.4, shadow: 4, opacity: 0.95 }, (l) => fin(l, look.pectoral));
+
   const { x, y, r, iris } = look.eye;
-  blob(c, x, y, r + 1.6, r + 1.6, look.edge);
+  solid(c, [x - r - 6, y - r - 6, r * 2 + 12, r * 2 + 12], { bulge: 3, depth: 0.7 }, (l) => blob(l, x, y, r + 2.4, r + 2.4, look.edge));
+  const ball = c.createRadialGradient(x, y, r * 0.4, x, y, r);
+  ball.addColorStop(0, iris);
+  ball.addColorStop(0.7, iris);
+  ball.addColorStop(1, 'rgba(20,10,10,0.85)');
   blob(c, x, y, r, r, iris);
-  blob(c, x + 1, y, r * 0.62, r * 0.62, '#07090d');
-  blob(c, x + r * 0.34, y - r * 0.36, r * 0.26, r * 0.26, '#ffffff');
-  blob(c, x - r * 0.2, y + r * 0.34, r * 0.1, r * 0.1, 'rgba(255,255,255,0.7)');
+  blob(c, x, y, r, r, ball);
+  blob(c, x + 0.8, y, r * 0.6, r * 0.6, '#07090d');
+  // The wet dome over it: a window of sky above, the bed's glow below.
+  blob(c, x + r * 0.28, y - r * 0.4, r * 0.32, r * 0.25, 'rgba(255,255,255,0.95)', -0.5);
+  blob(c, x - r * 0.1, y + r * 0.52, r * 0.42, r * 0.15, 'rgba(190,240,255,0.5)', 0.2);
 }

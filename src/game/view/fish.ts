@@ -42,6 +42,11 @@ export class FishSprite {
     this.root.rotation = hooked ? -Math.sign(flip) * 1.15 + (calm ? 0 : Math.sin(this.phase * 0.5) * 0.18) : tilt * Math.sign(flip);
   }
 
+  /** Z3: deeper fish take on the colour of the water. */
+  shade(tint: number) {
+    for (const slice of this.slices) slice.setTint(tint);
+  }
+
   destroy() {
     this.root.destroy(true);
   }

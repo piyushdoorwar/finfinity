@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { WATER_Y } from '../game/rules/config';
-import { BOAT, FISHER, HOOK, paintBoat, paintDeep, paintFisher, paintHook, paintSky } from '../game/view/scenery';
-import { LOOKS, paintSpecies, scatter, type Species } from '../game/view/species';
+import { LOOKS, scatter, type Species } from '../game/view/species';
+import { order, type Picture } from '../game/view/studio';
+import { BOAT, FISHER, HOOK } from '../game/view/tackle';
 import { BLEED } from '../game/view/viewport';
 
 const SEEN = 'finfinity.intro';
@@ -20,13 +21,6 @@ export function introDue(): boolean {
 }
 
 type Ctx = CanvasRenderingContext2D;
-const sprite = (width: number, height: number, scale: number, draw: (c: Ctx) => void) => {
-  const canvas = Object.assign(document.createElement('canvas'), { width: width * scale, height: height * scale });
-  const c = canvas.getContext('2d')!;
-  c.scale(scale, scale);
-  draw(c);
-  return canvas;
-};
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 /** How far through the span from `from` to `to`, eased at both ends. */
 const span = (t: number, from: number, to: number) => {
@@ -51,17 +45,16 @@ export function Intro({ onDone }: { onDone: () => void }) {
   useEffect(() => {
     const canvas = ref.current!;
     const c = canvas.getContext('2d')!;
-    const wide = 800 + 2 * BLEED.x;
-    const sky = sprite(wide, WATER_Y + BLEED.top, 1, (x) => (x.translate(BLEED.x, BLEED.top), paintSky(x)));
     // An upright screen sees further down, so its bed lies deeper.
-    const floor = innerHeight > innerWidth ? 800 : 600;
-    const deep = sprite(wide, floor - WATER_Y + BLEED.bottom, 1, (x) => (x.translate(BLEED.x, 0), paintDeep(x, 800, floor)));
-    const boat = sprite(BOAT.width, BOAT.height, 4, paintBoat);
-    const fisher = sprite(FISHER.width, FISHER.height, 4, paintFisher);
-    const hook = sprite(HOOK.width, HOOK.height, 6, paintHook);
-    const fish = Object.fromEntries(
-      (Object.keys(LOOKS) as Species[]).map((s) => [s, sprite(200, LOOKS[s].height, 2, (x) => paintSpecies(x, s))]),
-    ) as Record<Species, HTMLCanvasElement>;
+    const lake = { width: 800, height: innerHeight > innerWidth ? 800 : 600 };
+    const closed = new AbortController();
+    const get = (art: string, res: number) => order({ art, res, lake }, closed.signal);
+    const all = Promise.all([
+      Promise.all([get('sky', 1), get('deep', 1), get('boatback', 3), get('boat', 3), get('fisher', 3), get('hook', 5)]),
+      Promise.all((Object.keys(LOOKS) as Species[]).map(async (s) => [s, await get(s, s === 'clownfish' || s === 'grasscarp' ? 2 : 1.2)] as const)),
+    ]);
+    let [sky, deep, boatBack, boat, fisher, hook]: Picture[] = [];
+    let fish = {} as Record<Species, Picture>;
     const random = scatter(12);
     const bubbles = Array.from({ length: 70 }, () => [random(), random(), 1.5 + random() * 4, 30 + random() * 70]);
     const sparks = Array.from({ length: 36 }, () => [random() * Math.PI * 2, 60 + random() * 190, 1.5 + random() * 3.5]);
@@ -73,7 +66,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
     ];
 
     /** Draws a fish centred at (x, y), its body waving. */
-    const swim = (image: HTMLCanvasElement, x: number, y: number, length: number, t: number, heading: number, angle = 0, beat = 1) => {
+    const swim = (image: Picture, x: number, y: number, length: number, t: number, heading: number, angle = 0, beat = 1) => {
       const height = (length * image.height) / image.width;
       c.save();
       c.translate(x, y);
@@ -104,7 +97,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
     };
 
     let frame = 0;
-    const start = performance.now();
+    let start = 0;
     const draw = (now: number) => {
       const t = now - start;
       const ratio = Math.min(devicePixelRatio, 2);
@@ -163,15 +156,23 @@ export function Intro({ onDone }: { onDone: () => void }) {
       c.stroke();
       const bob = Math.sin(t / 420) * 2.5;
       const dip = t > BITE.at ? Math.sin((t - BITE.at) / 110) * 7 * Math.exp(-(t - BITE.at) / 500) : 0;
-      c.drawImage(fisher, CENTRE - 50, WATER_Y - 6 - FISHER.height + bob + dip, FISHER.width, FISHER.height);
+      c.drawImage(boatBack, CENTRE - 6 - BOAT.width / 2, WATER_Y - BOAT.waterline + bob + dip, BOAT.width, BOAT.height);
+      c.drawImage(fisher, CENTRE - 52, WATER_Y - 6 - FISHER.height + bob + dip, FISHER.width, FISHER.height);
       c.drawImage(boat, CENTRE - 6 - BOAT.width / 2, WATER_Y - BOAT.waterline + bob + dip, BOAT.width, BOAT.height);
-      const rod = { x: CENTRE + (t > BITE.at && t < LEAP ? 8 : 0), y: WATER_Y - 30 + bob + (t > BITE.at && t < LEAP ? 14 : 0) };
-      c.strokeStyle = '#4a2a12';
-      c.lineWidth = 3;
-      c.beginPath();
-      c.moveTo(CENTRE - 24, WATER_Y - 14 + bob);
-      c.quadraticCurveTo(CENTRE - 14, WATER_Y - 46 + bob, rod.x, rod.y);
-      c.stroke();
+      const rod = { x: CENTRE + (t > BITE.at && t < LEAP ? 8 : 0), y: WATER_Y - 46 + bob + (t > BITE.at && t < LEAP ? 14 : 0) };
+      const limb = (d: string, width: number, [dark, body, lit]: string[]) => {
+        c.lineCap = 'round';
+        for (const [colour, k] of [[dark, 1], [body, 0.7], [lit, 0.24]] as const) {
+          c.strokeStyle = colour;
+          c.lineWidth = width * k;
+          c.stroke(new Path2D(d));
+        }
+        c.lineCap = 'butt';
+      };
+      const hand = { x: CENTRE - 7, y: WATER_Y - 24 + bob + dip };
+      limb(`M${hand.x - 5} ${hand.y + 9} Q${hand.x + 1} ${rod.y + 4} ${rod.x} ${rod.y}`, 3, ['#2a140a', '#8a4a22', '#f0b878']);
+      limb(`M${CENTRE - 21} ${hand.y - 6} L${CENTRE - 17} ${hand.y + 7} L${hand.x - 3} ${hand.y + 1}`, 7.5, ['#1a3a56', '#3d6f96', '#9cc8e6']);
+      limb(`M${hand.x - 1} ${hand.y} l0.5 -0.5`, 5.4, ['#8e5636', '#e8ae84', '#ffe0c4']);
 
       // The hook sinks, waits, and races back up with its catch.
       const hauled = span(t, BITE.at + 350, LEAP);
@@ -282,9 +283,17 @@ export function Intro({ onDone }: { onDone: () => void }) {
       c.globalAlpha = 1;
       frame = requestAnimationFrame(draw);
     };
-    frame = requestAnimationFrame(draw);
-    const end = setTimeout(onDone, END);
+    let end = 0;
+    all.then(([things, swimmers]) => {
+      if (closed.signal.aborted) return;
+      [sky, deep, boatBack, boat, fisher, hook] = things;
+      fish = Object.fromEntries(swimmers) as typeof fish;
+      start = performance.now();
+      frame = requestAnimationFrame(draw);
+      end = window.setTimeout(onDone, END);
+    }, onDone);
     return () => {
+      closed.abort();
       cancelAnimationFrame(frame);
       clearTimeout(end);
     };

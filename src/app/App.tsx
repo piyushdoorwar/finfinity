@@ -20,7 +20,10 @@ export function App({ session, audio }: { session: Session; audio: Audio }) {
     // The engine loads after the shell, as the design document asks.
     import('../game/scenes/expedition')
       .then(({ startRenderer }) => {
-        if (!cancelled) stop = startRenderer(stage.current!, session, audio);
+        if (cancelled) return;
+        const renderer = startRenderer(stage.current!, session, audio);
+        stop = renderer.stop;
+        return renderer.ready;
       })
       .catch(() => setFailed(true));
     return () => {
