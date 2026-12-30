@@ -16,6 +16,7 @@ export interface Hud {
   level: number;
   quota: number;
   streak: number;
+  bestStreak: number;
   /** Score available to the shop before this level. */
   bank: number;
   best: number;
@@ -35,6 +36,7 @@ export function createSession(options: { seed?: number; duration?: number }) {
   let game: Game = newGame();
   let saved = false;
   let loop = createLoop(game);
+  let bestStreak = 0;
   // Nothing moves until Play is pressed.
   let started = false;
   loop.paused = true;
@@ -49,6 +51,7 @@ export function createSession(options: { seed?: number; duration?: number }) {
     level: game.level,
     quota: game.quota,
     streak: game.streak,
+    bestStreak,
     bank: progress.bank,
     best: progress.best,
     cart,
@@ -85,6 +88,7 @@ export function createSession(options: { seed?: number; duration?: number }) {
       game = newGame();
       loop = createLoop(game);
       saved = false;
+      bestStreak = 0;
       started = true;
       publish();
     },
@@ -112,6 +116,7 @@ export function createSession(options: { seed?: number; duration?: number }) {
     hud: () => hud,
     advance(ms: number) {
       loop.advance(ms);
+      bestStreak = Math.max(bestStreak, game.streak);
       if (game.status !== 'playing' && !saved) {
         saved = true;
         progress = saveResult(progress, game.score, game.status === 'cleared');

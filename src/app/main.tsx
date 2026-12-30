@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { createSession } from '../game/session';
 import { createAudio } from '../game/view/audio';
 import { App } from './App';
+import '@fontsource-variable/anek-latin';
 import './style.css';
 
 const query = new URLSearchParams(location.search);

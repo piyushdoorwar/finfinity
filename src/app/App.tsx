@@ -40,47 +40,53 @@ export function App({ session, audio }: { session: Session; audio: Audio }) {
   const short = Math.max(0, hud.quota - hud.score);
   const hitRate = hud.casts ? Math.round((hud.hits / hud.casts) * 100) : 0;
 
+  const playing = hud.started && !over;
+  const over_ = hud.score - hud.quota;
+
   return (
     <main>
-      <header>
-        <span>Score <strong data-testid="score">{hud.score} / {hud.quota}</strong></span>
-        <span className={hud.seconds <= 10 && hud.started && !over ? 'urgent' : undefined}>
-          Time <strong data-testid="time">{hud.seconds}s</strong>
-        </span>
-        <div className="buttons">
-          <button
-            className="quiet"
-            aria-pressed={muted}
-            onClick={(event) => {
-              audio.unlock();
-              audio.setMuted(!muted);
-              setMuted(!muted);
-              event.currentTarget.blur();
-            }}
-          >
-            {muted ? 'Sound off' : 'Sound on'}
-          </button>
-          <button
-            disabled={over || !hud.started}
-            onClick={(event) => {
-              session.setPaused(!hud.paused);
-              event.currentTarget.blur();
-            }}
-          >
-            {hud.paused ? 'Resume' : 'Pause'}
-          </button>
+      <div className="stage" ref={stage} />
+      <div className="hud">
+        <div className="chip score">
+          <span data-testid="score"><strong>{hud.score}</strong> <small>of {hud.quota}</small></span>
+          <progress aria-label="Quota progress" max={hud.quota} value={Math.min(hud.score, hud.quota)} />
         </div>
-      </header>
-      <progress aria-label="Quota progress" max={hud.quota} value={Math.min(hud.score, hud.quota)} />
-      <div className="field">
-        <div className="stage" ref={stage} />
+        <div className={`chip time${playing && hud.seconds <= 10 ? ' urgent' : ''}`}>
+          <strong data-testid="time" aria-label={`${hud.seconds} seconds left`}>{hud.seconds}</strong>
+        </div>
+        <button
+          className="round sound"
+          aria-pressed={muted}
+          aria-label={muted ? 'Sound off' : 'Sound on'}
+          onClick={(event) => {
+            audio.unlock();
+            audio.setMuted(!muted);
+            setMuted(!muted);
+            event.currentTarget.blur();
+          }}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9h4l5-4v14l-5-4H4z" />
+            <path className="line" d={muted ? 'M16 9l6 6M22 9l-6 6' : 'M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12'} />
+          </svg>
+        </button>
+        <button
+          className="round pause"
+          aria-label={hud.paused ? 'Resume' : 'Pause'}
+          disabled={!playing}
+          onClick={(event) => {
+            session.setPaused(!hud.paused);
+            event.currentTarget.blur();
+          }}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={hud.paused ? 'M7 5l12 7-12 7z' : 'M7 5h4v14H7zM13 5h4v14h-4z'} /></svg>
+        </button>
+        {playing && hud.streak > 1 && <div className="chip streak" key={hud.streak}>{hud.streak} in a row</div>}
+      </div>
         {!hud.started && !failed && !intro && (
-          <div className="panel card" role="dialog" aria-label={`Level ${hud.level + 1}: ${level.name}`} key={hud.level}>
-            <ol className="dots" aria-hidden="true">
-              {LEVELS.map((l, i) => <li key={l.name} className={i < hud.level ? 'done' : i === hud.level ? 'now' : undefined} />)}
-            </ol>
+          <div className="sheet" role="dialog" aria-label={`Level ${hud.level + 1}: ${level.name}`} key={hud.level}>
+            <p className="lab">Level {hud.level + 1} of {LEVELS.length} · 60 seconds{hud.best > 0 && ` · best ${hud.best}`}</p>
             <h1>{hud.level === 0 ? 'Finfinity' : level.name}</h1>
-            <p className="name">Level {hud.level + 1} of {LEVELS.length}{hud.level === 0 && ` · ${level.name}`} · 60 seconds</p>
             <ul className="news">
               {level.news.map((item) => (
                 <li key={item.title}>
@@ -91,13 +97,12 @@ export function App({ session, audio }: { session: Session; audio: Audio }) {
             </ul>
             {hud.level > 0 && (
               <fieldset className="shop">
-                <legend>Shop · for this level only</legend>
+                <legend className="lab">Shop · for this level only</legend>
                 {(Object.keys(POWER_UPS) as PowerUp[]).map((item) => {
                   const on = hud.cart.includes(item);
                   return (
                     <button
                       key={item}
-                      className={on ? 'chosen' : 'quiet'}
                       aria-pressed={on}
                       disabled={!on && price([...hud.cart, item]) > hud.bank}
                       onClick={act(() => session.toggle(item))}
@@ -110,38 +115,38 @@ export function App({ session, audio }: { session: Session; audio: Audio }) {
                 })}
               </fieldset>
             )}
-            <p className="goal">
-              {hud.level === 0 ? `Reach ${hud.quota} points.` : <>You have <strong>{hud.score}</strong>. Reach <strong>{hud.quota}</strong>: {short ? `${short} to go.` : 'already there!'}</>}
-            </p>
-            <div className="choices">
-              <button autoFocus onClick={act(() => session.play())}>Play</button>
-              {hud.level > 0 && <button className="quiet" onClick={act(() => session.newRun())}>New game</button>}
+            <div className="foot">
+              <p className="goal">
+                {hud.level === 0 ? <span>Reach <strong>{hud.quota}</strong> points.</span> : <><span>You have <strong>{hud.score}</strong></span><span>{short ? <>Target <strong>{hud.quota}</strong></> : 'Target already met'}</span></>}
+              </p>
+              <button className="go" autoFocus onClick={act(() => session.play())}>Play</button>
+              {hud.level > 0 && <button className="link" onClick={act(() => session.newRun())}>New game</button>}
             </div>
-            {hud.best > 0 && <p className="name">Best total {hud.best}</p>}
           </div>
         )}
-        {failed && <p className="panel">The game could not load. Reload the page to retry.</p>}
-        {hud.paused && !over && <p className="panel">Paused. Press Resume or Esc.</p>}
+        {failed && <p className="toast">The game could not load. Reload the page to retry.</p>}
+        {hud.paused && !over && <p className="toast">Paused. Press play or Esc.</p>}
         {over && (
-          <div className="panel" role="dialog" aria-label="Round result">
-            <h1>{hud.status === 'failed' ? 'Out of time' : last ? 'Lake complete!' : 'Cleared!'}</h1>
+          <div className="result" role="dialog" aria-label="Round result">
+            <p className="lab">{hud.status === 'failed' ? 'Out of time' : last ? 'Lake complete!' : `Level ${hud.level + 1} cleared`}</p>
+            <p className="big">{hud.score}</p>
+            <p>
+              {hud.status === 'failed'
+                ? `${-over_} short of ${hud.quota}.`
+                : last ? 'You finished all ten levels.' : `${over_} over the target. That is your head start.`}
+            </p>
             <dl>
-              <div><dt>Score</dt><dd>{hud.score} / {hud.quota}</dd></div>
-              <div><dt>Best total</dt><dd>{hud.best}</dd></div>
               <div><dt>Casts</dt><dd>{hud.casts}</dd></div>
               <div><dt>Hit rate</dt><dd>{hitRate}%</dd></div>
+              <div><dt>Best streak</dt><dd>{hud.bestStreak}</dd></div>
             </dl>
-            <div className="choices">
-              <button autoFocus onClick={act(() => session.menu())}>
-                {hud.status === 'failed' ? 'Try again' : last ? 'Play from the start' : 'Next level'}
-              </button>
-              {hud.status === 'failed' && hud.level > 0 && <button className="quiet" onClick={act(() => session.newRun())}>New game</button>}
-            </div>
+            <button className="go" autoFocus onClick={act(() => session.menu())}>
+              {hud.status === 'failed' ? 'Try again' : last ? 'Play from the start' : 'Next level'}
+            </button>
+            {hud.status === 'failed' && hud.level > 0 && <button className="link" onClick={act(() => session.newRun())}>New game</button>}
           </div>
         )}
-      </div>
       <p className="rotate">Turn your phone sideways for a bigger view.</p>
-      <footer>Press in the water, aim, release. Or use ← → and Space. Catches in a row pay more.</footer>
       {intro && <Intro onDone={() => setIntro(false)} />}
     </main>
   );

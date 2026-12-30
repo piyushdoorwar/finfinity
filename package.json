@@ -11,6 +11,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource-variable/anek-latin": "^6.0.1",
     "phaser": "4.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

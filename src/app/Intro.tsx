@@ -119,7 +119,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
       swim(fish.clownfish, x, y, length, hooked ? t * 2 : t, 1, tilt);
       // The name, letter by letter.
       const name = 'Finfinity';
-      c.font = `800 ${Math.min(w * 0.13, 92)}px system-ui, sans-serif`;
+      c.font = `800 ${Math.min(w * 0.13, 92)}px 'Anek Latin Variable', system-ui, sans-serif`;
       c.textAlign = 'left';
       c.textBaseline = 'middle';
       let left = w / 2 - c.measureText(name).width / 2;
@@ -136,7 +136,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
         left += c.measureText(letter).width;
       });
       c.globalAlpha = clamp((t - 3100) / 400) * 0.85;
-      c.font = `500 ${Math.min(w * 0.045, 20)}px system-ui, sans-serif`;
+      c.font = `500 ${Math.min(w * 0.045, 20)}px 'Anek Latin Variable', system-ui, sans-serif`;
       c.textAlign = 'center';
       c.fillStyle = '#eef7fb';
       c.fillText('Aim. Cast. Catch.', w / 2, h * 0.74 + Math.min(w * 0.1, 66));

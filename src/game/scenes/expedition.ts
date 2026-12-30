@@ -5,7 +5,8 @@ import { hookPoints } from '../rules/game';
 import type { Fish, Game } from '../rules/types';
 import { bindInput } from '../input';
 import type { Session } from '../session';
-import { createArt, RES, speciesOf, STRIPS, textureOf } from '../view/art';
+import { BLEED, fitZoom } from '../view/viewport';
+import { BACK_RES, createArt, RES, speciesOf, STRIPS, textureOf } from '../view/art';
 import { BOAT, HOOK, paintAnemone, WEEDS, type Weed } from '../view/scenery';
 import type { Audio } from '../view/audio';
 import { detect, watch, type GameEvent, type Seen } from '../view/events';
@@ -59,9 +60,10 @@ class ExpeditionScene extends Phaser.Scene {
 
   create() {
     createArt(this);
-    this.cameras.main.setZoom(RES).centerOn(WORLD.width / 2, WORLD.height / 2);
-    this.add.image(0, 0, 'sky').setOrigin(0).setScale(1 / RES);
-    this.add.image(0, WATER_Y, 'deep').setOrigin(0).setScale(1 / RES);
+    this.frame();
+    this.scale.on('resize', this.frame, this);
+    this.add.image(-BLEED.x, -BLEED.top, 'sky').setOrigin(0).setScale(1 / BACK_RES);
+    this.add.image(-BLEED.x, WATER_Y, 'deep').setOrigin(0).setScale(1 / BACK_RES);
     this.behind = this.add.graphics().setDepth(1);
     this.boat = this.add.image(ORIGIN.x - 6, WATER_Y, 'boat').setOrigin(0.5, BOAT.waterline / BOAT.height).setScale(1 / RES).setDepth(5);
     this.fisher = this.add.image(ORIGIN.x - 28, WATER_Y, 'fisher').setOrigin(0.5, 1).setScale(1 / RES).setDepth(4);
@@ -82,12 +84,21 @@ class ExpeditionScene extends Phaser.Scene {
     this.stage.dataset.ready = 'true';
   }
 
+  /** Keeps the play area as large as fits, in the middle of whatever shape the window is. */
+  private frame() {
+    const { width, height } = this.scale;
+    this.cameras.main.setSize(width, height).setZoom(fitZoom(width, height)).centerOn(WORLD.width / 2, WORLD.height / 2);
+  }
+
   /** Scenery that moves. It sits behind the fish and cannot be caught. */
   private plant() {
     this.turtle = this.add.image(-120, 250, 'turtle').setScale(1 / RES).setAlpha(0.55).setTint(0x8fd0d8).setDepth(1.2);
     const beds: [Weed, number, number][] = [
       ['kelp', 14, 1], ['eelgrass', 112, 0.9], ['branching', 168, 0.8], ['eelgrass', 300, 0.55], ['branching', 352, 0.6],
       ['eelgrass', 468, 0.7], ['branching', 588, 0.75], ['eelgrass', 700, 0.95], ['kelp', 790, 0.85],
+      // Kelp curtains mark where the fish turn back.
+      ['kelp', -14, 1.5], ['kelp', -52, 1.15], ['eelgrass', -120, 1.2], ['kelp', -230, 1.3], ['branching', -330, 1.1], ['kelp', -450, 1.6],
+      ['kelp', 816, 1.45], ['kelp', 858, 1.1], ['eelgrass', 930, 1.25], ['kelp', 1040, 1.35], ['branching', 1140, 1.1], ['kelp', 1260, 1.6],
     ];
     beds.forEach(([weed, x, scale], n) => {
       const { height } = WEEDS[weed];
@@ -110,7 +121,7 @@ class ExpeditionScene extends Phaser.Scene {
       });
     }
     // It crosses now and then, left to right.
-    const x = ((t * 17 + 260) % (WORLD.width + 640)) - 120;
+    const x = ((t * 17 + 700) % (WORLD.width + 2 * BLEED.x)) - BLEED.x;
     this.turtle.setPosition(x, 250 + Math.sin(t * 0.5) * 26).setRotation(Math.sin(t * 1.6) * 0.07);
     // Twenty redraws a second are plenty for drifting arms.
     this.redraw -= seconds;
@@ -214,7 +225,7 @@ class ExpeditionScene extends Phaser.Scene {
 
   private popup(x: number, y: number, label: string, size: number, color = '#ffe36b') {
     const text = this.add
-      .text(x, y, label, { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: 'bold', color, stroke: '#3a2400', strokeThickness: 5 })
+      .text(x, y, label, { fontFamily: "'Anek Latin Variable', system-ui, sans-serif", fontSize: `${size}px`, fontStyle: 'bold', color, stroke: '#3a2400', strokeThickness: 5 })
       .setOrigin(0.5)
       .setResolution(RES)
       .setDepth(8)
@@ -246,15 +257,15 @@ class ExpeditionScene extends Phaser.Scene {
     const g = this.behind.clear();
     const t = this.calm ? this.time_ * 0.25 : this.time_;
     // Clouds.
-    for (const [offset, y, scale, speed] of [[60, 28, 1, 6], [330, 18, 0.7, 4], [590, 52, 0.55, 8]]) {
-      const x = ((offset + t * speed) % (WORLD.width + 140)) - 70;
+    for (const [offset, y, scale, speed] of [[60, 28, 1, 6], [330, 18, 0.7, 4], [590, 52, 0.55, 8], [-340, 40, 0.8, 5], [1050, 24, 0.9, 7]]) {
+      const x = ((offset + BLEED.x + t * speed) % (WORLD.width + 2 * BLEED.x)) - BLEED.x;
       g.fillStyle(0xffffff, 0.85);
       for (const [dx, dy, r] of [[-22, 4, 13], [-4, -4, 19], [18, 2, 15], [34, 7, 9]]) {
         g.fillEllipse(x + dx * scale, y + dy * scale, r * 2.4 * scale, r * 1.5 * scale);
       }
     }
     // Light rays.
-    for (let i = 0; i < 6; i++) {
+    for (let i = -4; i < 10; i++) {
       const x = 60 + i * 135 + Math.sin(t * 0.35 + i * 1.7) * 30;
       const alpha = 0.055 + 0.025 * Math.sin(t * 0.8 + i * 2.3);
       // Stacked bands fade each ray out with depth.
@@ -290,9 +301,9 @@ class ExpeditionScene extends Phaser.Scene {
     }
     // Surface.
     const surface: Phaser.Math.Vector2[] = [];
-    for (let x = 0; x <= WORLD.width; x += 10) surface.push(new Phaser.Math.Vector2(x, this.wave(x)));
+    for (let x = -BLEED.x; x <= WORLD.width + BLEED.x; x += 10) surface.push(new Phaser.Math.Vector2(x, this.wave(x)));
     g.fillStyle(0x35c4b4, 1);
-    g.fillPoints([...surface, new Phaser.Math.Vector2(WORLD.width, WATER_Y + 8), new Phaser.Math.Vector2(0, WATER_Y + 8)], true);
+    g.fillPoints([...surface, new Phaser.Math.Vector2(WORLD.width + BLEED.x, WATER_Y + 8), new Phaser.Math.Vector2(-BLEED.x, WATER_Y + 8)], true);
     g.lineStyle(2.5, 0xf2ffff, 0.85).strokePoints(surface);
   }
 
@@ -426,15 +437,27 @@ class ExpeditionScene extends Phaser.Scene {
 }
 
 export function startRenderer(stage: HTMLElement, session: Session, audio: Audio) {
+  // One canvas pixel per screen pixel, up to twice the page's.
+  const size = () => {
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    return { width: Math.round(stage.clientWidth * ratio), height: Math.round(stage.clientHeight * ratio) };
+  };
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: stage,
-    width: WORLD.width * RES,
-    height: WORLD.height * RES,
+    ...size(),
     banner: false,
     audio: { noAudio: true },
-    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    scale: { mode: Phaser.Scale.NONE },
     scene: new ExpeditionScene(session, stage, audio),
   });
-  return () => game.destroy(true);
+  const observer = new ResizeObserver(() => {
+    const { width, height } = size();
+    if (width && height && game.isBooted) game.scale.resize(width, height);
+  });
+  observer.observe(stage);
+  return () => {
+    observer.disconnect();
+    game.destroy(true);
+  };
 }

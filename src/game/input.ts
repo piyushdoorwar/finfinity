@@ -1,6 +1,7 @@
 import { WATER_Y, WORLD } from './rules/config';
 import { aimAt, nudgeAim } from './rules/game';
 import type { Session } from './session';
+import { toWorld as viewportToWorld } from './view/viewport';
 
 const KEY_AIM_SPEED = 1.6; // radians per second
 const LEFT = ['ArrowLeft', 'KeyA'];
@@ -15,10 +16,7 @@ export function bindInput(stage: HTMLElement, canvas: HTMLCanvasElement, session
 
   const toWorld = (event: PointerEvent) => {
     const box = canvas.getBoundingClientRect();
-    return {
-      x: ((event.clientX - box.left) / box.width) * WORLD.width,
-      y: ((event.clientY - box.top) / box.height) * WORLD.height,
-    };
+    return viewportToWorld(box.width, box.height, event.clientX - box.left, event.clientY - box.top);
   };
   const inWater = (p: { x: number; y: number }) =>
     p.x >= 0 && p.x <= WORLD.width && p.y > WATER_Y && p.y <= WORLD.height;

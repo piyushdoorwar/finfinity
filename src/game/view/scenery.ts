@@ -1,6 +1,10 @@
 /** Everything in the lake that is not a fish. Pure canvas, painted from reference photos. */
 import { WATER_Y, WORLD } from '../rules/config';
 import { blob, fill, line, scatter } from './species';
+import { BLEED } from './viewport';
+
+const LEFT = -BLEED.x;
+const RIGHT = WORLD.width + BLEED.x;
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -20,17 +24,23 @@ function ridge(c: Ctx, seed: number, crest: [number, number][], colours: [string
     for (let k = 0; k < 6; k++) points.push([x0 + ((x1 - x0) * k) / 6, y0 + ((y1 - y0) * k) / 6 + (k ? (r() - 0.5) * 6 : 0)]);
   }
   points.push(crest.at(-1)!);
-  const d = `M0 ${WATER_Y} ${points.map(([x, y]) => `L${x} ${y}`).join(' ')} L${WORLD.width} ${WATER_Y} Z`;
+  // Beyond the play area the slopes roll on, mirrored from the middle.
+  const side = points.filter((_, i) => i % 3 === 0);
+  const before = side.filter(([x]) => x > 0 && x <= BLEED.x).map(([x, y]): [number, number] => [-x, y]).reverse();
+  const after = side.filter(([x]) => x < WORLD.width && x >= WORLD.width - BLEED.x).map(([x, y]): [number, number] => [2 * WORLD.width - x, y]).reverse();
+  points.unshift(...before);
+  points.push(...after);
+  const d = `M${LEFT} ${WATER_Y} ${points.map(([x, y]) => `L${x} ${y}`).join(' ')} L${RIGHT} ${WATER_Y} Z`;
   fill(c, d, gradient(c, 20, WATER_Y, ...colours));
   c.save();
   c.clip(new Path2D(d));
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 130; i++) {
     const [x, y] = points[Math.floor(r() * points.length)];
     const lean = (r() - 0.5) * 40;
     line(c, `M${x} ${y} q${lean * 0.3} ${12 + r() * 14} ${lean} ${30 + r() * 40}`, r() < 0.5 ? 'rgba(255,255,220,0.07)' : 'rgba(5,30,40,0.11)', 2 + r() * 4);
   }
-  for (let i = 0; i < trees; i++) {
-    const x = r() * WORLD.width;
+  for (let i = 0; i < trees * 2.4; i++) {
+    const x = LEFT + r() * (RIGHT - LEFT);
     const y = WATER_Y - r() * r() * 34;
     const h = 4 + r() * 8;
     fill(c, `M${x - h * 0.36} ${y} L${x} ${y - h} L${x + h * 0.36} ${y} Z`, r() < 0.5 ? '#1e4a2c' : '#2d6236');
@@ -40,12 +50,12 @@ function ridge(c: Ctx, seed: number, crest: [number, number][], colours: [string
 
 export function paintSky(c: Ctx) {
   c.fillStyle = gradient(c, 0, WATER_Y, '#1f63b8', '#5ea6e2', '#cfeafc');
-  c.fillRect(0, 0, WORLD.width, WATER_Y);
+  c.fillRect(LEFT, -BLEED.top, RIGHT - LEFT, WATER_Y + BLEED.top);
   const r = scatter(3);
   // Thin high cloud.
-  for (let i = 0; i < 46; i++) {
-    const x = r() * WORLD.width;
-    const y = 4 + r() * 46;
+  for (let i = 0; i < 180; i++) {
+    const x = LEFT + r() * (RIGHT - LEFT);
+    const y = 46 - r() * r() * 420;
     blob(c, x, y, 20 + r() * 50, 0.8 + r() * 2, `rgba(255,255,255,${0.08 + r() * 0.2})`, -0.12);
   }
   ridge(c, 11, [[0, 66], [110, 50], [230, 76], [330, 52], [420, 44], [520, 70], [640, 56], [800, 60]], ['#7fa6c8', '#b4d0e2'], 0);
@@ -120,30 +130,41 @@ export function starfish(c: Ctx, x: number, y: number, size: number, turn: numbe
 
 export function paintDeep(c: Ctx) {
   const floor = WORLD.height - WATER_Y;
+  const bottom = floor + BLEED.bottom;
   c.fillStyle = gradient(c, 0, floor, '#2fb8c8', '#137c9e', '#0a527a', '#062c4c');
-  c.fillRect(0, 0, WORLD.width, floor);
+  c.fillRect(LEFT, 0, RIGHT - LEFT, bottom);
   const r = scatter(17);
   // A distant reef, lost in the blue.
   for (const [base, spread, colour] of [[floor - 66, 90, 'rgba(10,66,98,0.45)'], [floor - 40, 60, 'rgba(8,52,78,0.6)']] as const) {
-    for (let x = -20; x < WORLD.width + 20; x += 22) {
-      const slope = Math.abs(x - 400) / 400;
+    for (let x = LEFT; x < RIGHT; x += 22) {
+      const slope = Math.min(1.3, Math.abs(x - 400) / 400);
       blob(c, x, base - slope * spread * r() + 26, 18 + r() * 24, 12 + r() * 30 * slope + r() * 8, colour);
     }
     c.fillStyle = colour;
-    c.fillRect(0, base + 26, WORLD.width, floor - base);
+    c.fillRect(LEFT, base + 26, RIGHT - LEFT, floor - base);
   }
   // Pale sand with ripples of light.
-  const sand = `M0 ${floor} L0 ${floor - 30} C120 ${floor - 46} 220 ${floor - 20} 360 ${floor - 28} C500 ${floor - 36} 620 ${floor - 18} 800 ${floor - 38} L800 ${floor} Z`;
-  fill(c, sand, gradient(c, floor - 44, floor, '#b9d3cc', '#8da59e', '#566d74'));
+  const sand = `M${LEFT} ${bottom} L${LEFT} ${floor - 30} C-380 ${floor - 14} -180 ${floor - 52} 0 ${floor - 30} C120 ${floor - 46} 220 ${floor - 20} 360 ${floor - 28} C500 ${floor - 36} 620 ${floor - 18} 800 ${floor - 38} C980 ${floor - 20} 1180 ${floor - 50} ${RIGHT} ${floor - 26} L${RIGHT} ${bottom} Z`;
+  fill(c, sand, gradient(c, floor - 44, floor + 60, '#b9d3cc', '#8da59e', '#3c525c'));
   c.save();
   c.clip(new Path2D(sand));
-  for (let i = 0; i < 70; i++) {
-    const x = r() * WORLD.width;
-    const y = floor - r() * 36;
+  for (let i = 0; i < 190; i++) {
+    const x = LEFT + r() * (RIGHT - LEFT);
+    const y = floor - r() * 36 + r() * r() * 80;
     line(c, `M${x} ${y} q${8 + r() * 10} ${-4} ${18 + r() * 18} ${r() * 3}`, 'rgba(235,255,250,0.3)', 1 + r() * 1.5);
   }
-  for (let i = 0; i < 500; i++) blob(c, r() * WORLD.width, floor - r() * 34, 0.5 + r() * 1.4, 0.5 + r(), r() < 0.5 ? 'rgba(255,248,225,0.55)' : 'rgba(46,56,60,0.45)');
+  for (let i = 0; i < 1500; i++) blob(c, LEFT + r() * (RIGHT - LEFT), floor - 34 + r() * r() * 160, 0.5 + r() * 1.4, 0.5 + r(), r() < 0.5 ? 'rgba(255,248,225,0.55)' : 'rgba(46,56,60,0.45)');
   c.restore();
+
+  // Rock and coral walls just outside the play area, and more beyond them.
+  for (const side of [-1, 1]) {
+    const edge = side < 0 ? 0 : WORLD.width;
+    for (const [out, up, size, seed] of [[34, -8, 70, 31], [150, -4, 92, 33], [300, -10, 66, 35], [430, -2, 100, 37]] as const) {
+      rock(c, edge + side * out, floor + up, size, seed + side);
+      branches(c, edge + side * (out - 20), floor - size * 0.6, 20, -1.57 - side * 0.2, 8, out % 4 ? '#c24c8a' : '#d06a2c', '#ffd0a0', r, 3);
+      head(c, edge + side * (out + 40), floor - 24, 30, 19, '#6e3a5a', '#c87aa0', r);
+    }
+  }
 
   // The reef: banks at both sides, a few pieces in the open.
   rock(c, 40, floor - 4, 62, 5);

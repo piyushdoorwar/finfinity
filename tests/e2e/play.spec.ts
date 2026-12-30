@@ -14,7 +14,8 @@ const open = async (page: Page, query = 'seed=1', play = true) => {
 /** Converts a point in the 800×600 world to page pixels. */
 const at = async (page: Page, x: number, y: number) => {
   const box = (await page.locator('canvas').boundingBox())!;
-  return { x: box.x + (x / 800) * box.width, y: box.y + (y / 600) * box.height };
+  const zoom = Math.min(box.width / 800, box.height / 600);
+  return { x: box.x + box.width / 2 + (x - 400) * zoom, y: box.y + box.height / 2 + (y - 300) * zoom };
 };
 
 test('C1 press, move and release casts once', async ({ page, isMobile }) => {
@@ -86,8 +87,8 @@ test('C3 a hidden tab pauses and stays paused', async ({ page }) => {
 
 test('C5 the HUD shows score, quota and time', async ({ page }) => {
   await open(page);
-  await expect(page.getByTestId('score')).toHaveText('0 / 400');
-  await expect(page.getByTestId('time')).toHaveText(/^(60|59)s$/);
+  await expect(page.getByTestId('score')).toHaveText('0 of 400');
+  await expect(page.getByTestId('time')).toHaveText(/^(60|59)$/);
 });
 
 test('C6 the end screen reports the round and restarts it', async ({ page }) => {
@@ -103,6 +104,13 @@ test('C6 the end screen reports the round and restarts it', async ({ page }) => 
   expect((await state(page)).casts).toBe(0);
 });
 
+test('K1 the lake fills the window', async ({ page }) => {
+  await open(page);
+  const box = (await page.locator('canvas').boundingBox())!;
+  const view = page.viewportSize()!;
+  expect([Math.round(box.width), Math.round(box.height)]).toEqual([view.width, view.height]);
+});
+
 test('the page does not scroll', async ({ page }) => {
   await open(page);
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
@@ -116,7 +124,7 @@ test('P1 the shop takes the price from the carried score', async ({ page }) => {
   const errors = await open(page, 'seed=1', false);
   await expect(page.getByRole('dialog')).toContainText('Carp');
   await page.getByRole('button', { name: /Big hook/ }).click();
-  await expect(page.getByTestId('score')).toHaveText('150 / 1100');
+  await expect(page.getByTestId('score')).toHaveText('150 of 1100');
   await expect(page.getByRole('button', { name: /Twin spinner/ })).toBeDisabled();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   expect(await state(page)).toMatchObject({ level: 1, score: 150, powerUps: ['bighook'] });
@@ -129,7 +137,7 @@ test('G3 a failed level gives the score and the purchases back', async ({ page }
   await page.getByRole('button', { name: /Twin spinner/ }).click();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByTestId('score')).toHaveText('1200 / 1900');
+  await expect(page.getByTestId('score')).toHaveText('1200 of 1900');
 });
 
 test('G1 a cleared level leads to the next with the score kept, and New game starts over', async ({ page }) => {
@@ -137,9 +145,9 @@ test('G1 a cleared level leads to the next with the score kept, and New game sta
   await open(page, 'seed=1&duration=1');
   await page.getByRole('button', { name: 'Next level' }).click();
   await expect(page.getByRole('dialog')).toContainText('Pearl');
-  await expect(page.getByTestId('score')).toHaveText('1300 / 1900');
+  await expect(page.getByTestId('score')).toHaveText('1300 of 1900');
   await page.getByRole('button', { name: 'New game' }).click();
-  await expect(page.getByTestId('score')).toHaveText('0 / 400');
+  await expect(page.getByTestId('score')).toHaveText('0 of 400');
 });
 
 test('W1 the opening plays once and can be skipped', async ({ page }) => {
@@ -195,14 +203,15 @@ test('a full round of aimed casts scores and ends without errors', async ({ page
       const seconds = Math.hypot(fish.x - 400, fish.y - 95) / 600;
       const canvas = document.querySelector('canvas')!;
       const box = canvas.getBoundingClientRect();
+      const zoom = Math.min(box.width / 800, box.height / 600);
       const event = {
         bubbles: true,
         pointerId: 1,
         pointerType: 'mouse',
         isPrimary: true,
         button: 0,
-        clientX: box.x + ((fish.x + fish.vx * seconds) / 800) * box.width,
-        clientY: box.y + (fish.y / 600) * box.height,
+        clientX: box.x + box.width / 2 + (fish.x + fish.vx * seconds - 400) * zoom,
+        clientY: box.y + box.height / 2 + (fish.y - 300) * zoom,
       };
       for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(new PointerEvent(type, event));
     });

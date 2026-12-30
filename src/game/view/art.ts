@@ -2,11 +2,13 @@ import * as Phaser from 'phaser';
 import { WATER_Y, WORLD } from '../rules/config';
 import type { Fish, FishKind } from '../rules/types';
 import * as scenery from './scenery';
+import { BLEED } from './viewport';
 import { paintSpecies, sizeOf, SWIMMERS, LOOKS, type Species } from './species';
 
 /** Textures are painted at twice world size so they stay sharp when scaled up. */
 export const RES = 2;
 export const SLICES = 18;
+export const BACK_RES = 1.5;
 /** Horizontal strips of a weed, so it can sway more towards the tip. */
 export const STRIPS = 14;
 
@@ -29,8 +31,18 @@ function paint(scene: Phaser.Scene, key: string, width: number, height: number, 
 }
 
 export function createArt(scene: Phaser.Scene) {
-  paint(scene, 'sky', WORLD.width, WATER_Y, scenery.paintSky);
-  paint(scene, 'deep', WORLD.width, WORLD.height - WATER_Y, scenery.paintDeep);
+  // The backgrounds reach past the play area, at a lower resolution to spare memory.
+  const wide = WORLD.width + 2 * BLEED.x;
+  for (const [key, height, above, draw] of [
+    ['sky', WATER_Y + BLEED.top, BLEED.top, scenery.paintSky],
+    ['deep', WORLD.height - WATER_Y + BLEED.bottom, 0, scenery.paintDeep],
+  ] as const) {
+    const texture = scene.textures.createCanvas(key, wide * BACK_RES, height * BACK_RES)!;
+    texture.context.scale(BACK_RES, BACK_RES);
+    texture.context.translate(BLEED.x, above);
+    draw(texture.context);
+    texture.refresh();
+  }
   for (const [key, size, draw] of [
     ['boat', scenery.BOAT, scenery.paintBoat],
     ['fisher', scenery.FISHER, scenery.paintFisher],
