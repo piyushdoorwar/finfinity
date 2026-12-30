@@ -1,5 +1,7 @@
 # Spec 001: Casting prototype
 
+> Spec 003 replaces F3's fish counts and S2's quota.
+
 A cut-down form of Milestone 0 in the Finfinity design document v0.1.
 
 ## Question to answer

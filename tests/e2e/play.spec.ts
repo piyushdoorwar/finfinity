@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const state = (page: Page) => page.evaluate(() => (window as any).__finfinity.snapshot());
-const open = async (page: Page, query = 'seed=1') => {
+const open = async (page: Page, query = 'seed=1', play = true) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`/?${query}`);
   await expect(page.locator('.stage[data-ready]')).toBeVisible();
+  if (play) await page.getByRole('button', { name: 'Play', exact: true }).click();
   return errors;
 };
 /** Converts a point in the 800×600 world to page pixels. */
@@ -83,7 +84,7 @@ test('C3 a hidden tab pauses and stays paused', async ({ page }) => {
 
 test('C5 the HUD shows score, quota and time', async ({ page }) => {
   await open(page);
-  await expect(page.getByTestId('score')).toHaveText('0 / 300');
+  await expect(page.getByTestId('score')).toHaveText('0 / 350');
   await expect(page.getByTestId('time')).toHaveText(/^(60|59)s$/);
 });
 
@@ -102,4 +103,65 @@ test('C6 the end screen reports the round and restarts it', async ({ page }) => 
 test('the page does not scroll', async ({ page }) => {
   await open(page);
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
+});
+
+test('R4 a locked level cannot be chosen until the one before is cleared', async ({ page }) => {
+  await open(page, 'seed=1', false);
+  await expect(page.getByRole('button', { name: /Level 2.*locked/ })).toBeDisabled();
+  await page.evaluate(() => localStorage.setItem('finfinity.progress', '{"unlocked":2,"best":[500]}'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Level 3: Hidden Pearl' }).click();
+  await expect(page.getByTestId('score')).toHaveText('0 / 950');
+});
+
+test('V9 the clock waits for Play', async ({ page }) => {
+  const errors = await open(page, 'seed=1', false);
+  await expect(page.getByRole('dialog')).toContainText('Finfinity');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  expect((await state(page)).timeLeft).toBe(60);
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(async () => (await state(page)).timeLeft).toBeLessThan(60);
+  expect(errors).toEqual([]);
+});
+
+test('V7 the progress bar follows the quota', async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole('progressbar', { name: 'Quota progress' })).toHaveAttribute('value', '0');
+});
+
+test('V8 the mute choice is remembered', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Sound on' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sound off' })).toBeVisible();
+});
+
+test('V11 only a portrait phone is told to turn sideways', async ({ page, isMobile }) => {
+  await open(page);
+  const hint = page.getByText('Turn your phone sideways');
+  if (!isMobile) return expect(hint).toBeHidden();
+  await expect(hint).toBeVisible();
+  await page.setViewportSize({ width: 800, height: 390 });
+  await expect(hint).toBeHidden();
+});
+
+test('a full round of aimed casts scores and ends without errors', async ({ page }) => {
+  const errors = await open(page, 'seed=2&duration=12');
+  for (let i = 0; i < 40 && (await state(page)).status === 'playing'; i++) {
+    const game = await state(page);
+    if (game.line.phase === 'ready') {
+      // Click where a minnow will be when the hook gets there.
+      const fish = game.fish.find((f: any) => f.kind === 'small' && f.x > 120 && f.x < 680);
+      if (fish) {
+        const seconds = Math.hypot(fish.x - 400, fish.y - 95) / 600;
+        const point = await at(page, fish.x + fish.vx * seconds, fish.y);
+        await page.mouse.click(point.x, point.y);
+      }
+    }
+    await page.waitForTimeout(300);
+  }
+  await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: 15_000 });
+  expect((await state(page)).score).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
 });

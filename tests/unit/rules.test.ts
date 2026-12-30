@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { FISH, LINE, ORIGIN, QUOTA, STEP, WATER_Y, WORLD } from '../../src/game/rules/config';
-import { aimAt, cast, createGame, nudgeAim, step } from '../../src/game/rules/game';
+import { FISH, LINE, ORIGIN, STEP, WATER_Y, WORLD } from '../../src/game/rules/config';
+import { LEVELS } from '../../src/game/rules/levels';
+import { aimAt, cast, createGame, nudgeAim, payout, step } from '../../src/game/rules/game';
 import type { Fish, FishKind, Game } from '../../src/game/rules/types';
 
-const fish = (kind: FishKind, x: number, y: number, vx = 0): Fish => ({ id: 900, kind, x, y, vx });
+const fish = (kind: FishKind, x: number, y: number, vx = 0): Fish => ({ id: 900, kind, x, y, vx, homeY: y });
 const withFish = (...list: Fish[]): Game => ({ ...createGame(1), fish: list });
 const run = (game: Game, seconds: number) => {
   for (let i = 0; i < Math.round(seconds / STEP); i++) step(game);
@@ -25,8 +26,8 @@ const stepsToReturn = (game: Game) => {
 
 describe('fish', () => {
   it('F1 defines a small and a large kind', () => {
-    expect(FISH.small).toEqual({ value: 25, radius: 14, speed: 70, weight: 1, returnSpeed: 300, count: 5 });
-    expect(FISH.large).toEqual({ value: 95, radius: 28, speed: 45, weight: 3, returnSpeed: 150, count: 3 });
+    expect(FISH.small).toMatchObject({ value: 25, radius: 14, speed: 70, weight: 1, returnSpeed: 300 });
+    expect(FISH.large).toMatchObject({ value: 95, radius: 28, speed: 45, weight: 3, returnSpeed: 150 });
   });
 
   it('F2 keeps fish in the water and turns them at the edges', () => {
@@ -46,11 +47,12 @@ describe('fish', () => {
     }
   });
 
-  it('F3 starts with 5 small and 3 large, and replaces a landed fish from a side', () => {
-    const start = createGame(3);
-    expect(start.fish.filter((f) => f.kind === 'small')).toHaveLength(5);
-    expect(start.fish.filter((f) => f.kind === 'large')).toHaveLength(3);
-    expect(createGame(3).fish).toEqual(start.fish);
+  it('F3 fills the level, and replaces a landed fish from a side', () => {
+    const start = createGame(3, 60, 1);
+    for (const [kind, count] of Object.entries(LEVELS[1].fish)) {
+      expect(start.fish.filter((f) => f.kind === kind)).toHaveLength(count);
+    }
+    expect(createGame(3, 60, 1).fish).toEqual(start.fish);
 
     const game = withFish(fish('small', 400, 300));
     castAt(game, 400, 500);
@@ -161,10 +163,11 @@ describe('score and timer', () => {
     expect(game.score).toBe(95);
   });
 
-  it('S2 lasts 60 seconds with a quota of 300', () => {
+  it('S2 lasts 60 seconds with the level quota', () => {
     const game = createGame(1);
     expect(game.timeLeft).toBe(60);
-    expect(QUOTA).toBe(300);
+    expect(game.quota).toBe(LEVELS[0].quota);
+    expect(createGame(1, 60, 2).quota).toBe(LEVELS[2].quota);
     run(game, 59.9);
     expect(game.status).toBe('playing');
     run(game, 0.1);
@@ -174,7 +177,7 @@ describe('score and timer', () => {
 
   it('S3 clears at quota, and ignores a fish still on the line', () => {
     const cleared = createGame(1, 1);
-    cleared.score = QUOTA;
+    cleared.score = cleared.quota;
     run(cleared, 1);
     expect(cleared.status).toBe('cleared');
 
@@ -195,5 +198,48 @@ describe('score and timer', () => {
     castAt(game, 400, 500);
     runUntilReady(game);
     expect([game.casts, game.hits]).toEqual([2, 1]);
+  });
+});
+
+describe('rules that reward aim', () => {
+  it('R1 makes a miss wait before the next cast', () => {
+    const game = withFish();
+    castAt(game, 400, 500);
+    while (game.line.phase !== 'tangled') step(game);
+    expect(cast(game)).toBe(false);
+    run(game, 1.1);
+    expect(game.line.phase).toBe('tangled');
+    run(game, 0.15);
+    expect(cast(game)).toBe(true);
+  });
+
+  it('R2 pays more for catches in a row, and resets on a miss or junk', () => {
+    expect([0, 1, 2, 4, 9].map((streak) => payout('small', streak))).toEqual([25, 31, 38, 50, 50]);
+    const land = (game: Game, kind: FishKind) => {
+      game.fish = [fish(kind, 400, 300)];
+      castAt(game, 400, 500);
+      runUntilReady(game);
+    };
+    const game = withFish();
+    land(game, 'small');
+    land(game, 'small');
+    expect([game.score, game.streak]).toEqual([56, 2]);
+    land(game, 'boot');
+    expect([game.score, game.streak]).toEqual([56, 0]);
+    land(game, 'small');
+    game.fish = [];
+    castAt(game, 400, 500);
+    runUntilReady(game);
+    expect(game.streak).toBe(0);
+  });
+
+  it('R3 has a diving reef fish, a still pearl and a worthless boot', () => {
+    expect([FISH.reef.value, FISH.pearl.value, FISH.boot.value]).toEqual([45, 150, 0]);
+    const game = createGame(4, 60, 3);
+    const depth = (kind: FishKind) => game.fish.find((f) => f.kind === kind)!;
+    const before = { reef: depth('reef').y, pearl: { ...depth('pearl') } };
+    run(game, 1);
+    expect(depth('reef').y).not.toBeCloseTo(before.reef);
+    expect(depth('pearl')).toEqual(before.pearl);
   });
 });

@@ -13,13 +13,13 @@ and gives a reason to keep playing. It replaces spec 001's F3 counts and S2 quot
 
 Willow Lake, from the design document. Each lasts 60 s.
 
-| Level | Name | New | In the water |
-|---:|---|---|---|
-| 1 | First Cast | aiming | minnows, reef fish |
-| 2 | Bigger Catch | big carp | + carp |
-| 3 | Hidden Pearl | pearl | + one pearl |
-| 4 | Lost Tackle | boots | + three boots |
-| 5 | Lake Challenge | faster water | everything, 20% faster |
+| Level | Name | New | In the water | Quota |
+|---:|---|---|---|---:|
+| 1 | First Cast | aiming | minnows, reef fish | 350 |
+| 2 | Bigger Catch | big carp | + carp | 800 |
+| 3 | Hidden Pearl | pearl | + one pearl | 950 |
+| 4 | Lost Tackle | boots | + three boots | 900 |
+| 5 | Lake Challenge | faster water | everything, 20% faster | 1000 |
 
 - **R4** Clearing a level unlocks the next. Progress and best scores are saved on the device.
 

@@ -1,4 +1,5 @@
-import { DURATION, FISH, LINE, ORIGIN, QUOTA, SPAWN_BAND, STEP, WATER_Y, WORLD } from './config';
+import { DURATION, FISH, LINE, ORIGIN, SPAWN_BAND, STEP, STREAK, TANGLE_SECONDS, WATER_Y, WORLD } from './config';
+import { LEVELS } from './levels';
 import type { Fish, FishKind, Game } from './types';
 
 /** Seeded generator (mulberry32) whose state lives in the game, so runs replay exactly. */
@@ -10,35 +11,47 @@ function random(game: Game): number {
 }
 
 function spawn(game: Game, kind: FishKind, fromSide: boolean): Fish {
-  const { radius, speed } = FISH[kind];
+  const { radius, speed, dip } = FISH[kind];
   const span = WORLD.width - 2 * radius;
-  const y = SPAWN_BAND.top + random(game) * (SPAWN_BAND.bottom - SPAWN_BAND.top);
+  const deep = SPAWN_BAND.bottom - random(game) * 30;
+  const band = SPAWN_BAND.top + dip + random(game) * (SPAWN_BAND.bottom - SPAWN_BAND.top - 2 * dip);
+  const y = kind === 'pearl' ? deep : band;
   const direction = random(game) < 0.5 ? 1 : -1;
-  const x = fromSide ? (direction > 0 ? radius : radius + span) : radius + random(game) * span;
-  return { id: game.nextId++, kind, x, y, vx: direction * speed };
+  let x = fromSide ? (direction > 0 ? radius : radius + span) : radius + random(game) * span;
+  // Pearls rest where a cast can reach them.
+  if (kind === 'pearl') x = 180 + random(game) * 440;
+  return { id: game.nextId++, kind, x, y, homeY: y, vx: direction * speed * LEVELS[game.level].speed };
 }
 
-export function createGame(seed: number, duration = DURATION): Game {
+export function createGame(seed: number, duration = DURATION, level = 0): Game {
   const durationTicks = Math.round(duration / STEP);
   const game: Game = {
     status: 'playing',
+    level,
+    quota: LEVELS[level].quota,
     tick: 0,
     durationTicks,
     timeLeft: durationTicks * STEP,
     score: 0,
     casts: 0,
     hits: 0,
+    streak: 0,
+    tangle: 0,
     aim: Math.PI / 2,
     line: { phase: 'ready', ...ORIGIN, caught: null },
     fish: [],
     seed,
     nextId: 1,
   };
-  for (const kind of ['small', 'large'] as const) {
-    for (let i = 0; i < FISH[kind].count; i++) game.fish.push(spawn(game, kind, false));
+  for (const [kind, count] of Object.entries(LEVELS[level].fish) as [FishKind, number][]) {
+    for (let i = 0; i < count; i++) game.fish.push(spawn(game, kind, false));
   }
   return game;
 }
+
+/** What the next catch of this kind would pay, with the streak bonus. */
+export const payout = (kind: FishKind, streak: number) =>
+  Math.round(FISH[kind].value * Math.min(STREAK.max, 1 + STREAK.bonus * streak));
 
 const clampAim = (angle: number) => Math.min(Math.PI - LINE.minAngle, Math.max(LINE.minAngle, angle));
 
@@ -76,8 +89,9 @@ function entry(ax: number, ay: number, bx: number, by: number, fish: Fish): numb
 
 function moveFish(game: Game): void {
   for (const fish of game.fish) {
-    const { radius } = FISH[fish.kind];
+    const { radius, dip } = FISH[fish.kind];
     fish.x += fish.vx * STEP;
+    if (dip) fish.y = fish.homeY + dip * Math.sin(game.tick * STEP * 1.7 + fish.id * 2);
     if (fish.x < radius) {
       fish.x = radius;
       fish.vx = Math.abs(fish.vx);
@@ -135,10 +149,19 @@ function retrieve(game: Game): void {
     line.y += (dy / left) * travel;
     return;
   }
-  if (line.caught) {
-    game.score += FISH[line.caught.kind].value;
-    game.fish.push(spawn(game, line.caught.kind, true));
+  if (!line.caught) {
+    game.streak = 0;
+    game.tangle = Math.round(TANGLE_SECONDS / STEP);
+    game.line = { phase: 'tangled', ...ORIGIN, caught: null };
+    return;
   }
+  const { kind } = line.caught;
+  if (kind === 'boot') game.streak = 0;
+  else {
+    game.score += payout(kind, game.streak);
+    game.streak++;
+  }
+  game.fish.push(spawn(game, kind, true));
   game.line = { phase: 'ready', ...ORIGIN, caught: null };
 }
 
@@ -148,10 +171,11 @@ export function step(game: Game): void {
   game.timeLeft = Math.max(0, (game.durationTicks - game.tick) * STEP);
   // Time is checked first: a catch that has not landed by 0 s does not count.
   if (game.tick >= game.durationTicks) {
-    game.status = game.score >= QUOTA ? 'cleared' : 'failed';
+    game.status = game.score >= game.quota ? 'cleared' : 'failed';
     return;
   }
   moveFish(game);
   if (game.line.phase === 'casting') extend(game);
   else if (game.line.phase === 'returning') retrieve(game);
+  else if (game.line.phase === 'tangled' && --game.tangle <= 0) game.line.phase = 'ready';
 }

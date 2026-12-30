@@ -1,23 +1,7 @@
 # Finfinity
 
-A browser arcade fishing game. This is the casting prototype: see [the spec](docs/specs/001-casting-prototype.md).
+A browser fishing game. Aim ahead of the fish, cast, and reach the quota in 60 seconds.
 
-## Run
+Play: <https://finfinity.piyushdoorwar.com>
 
-```bash
-npm install
-```
-
-```bash
-npm run dev
-```
-
-## Test
-
-```bash
-npm test
-```
-
-```bash
-npm run e2e
-```
+Specs live in [docs/specs](docs/specs). A push to `main` runs the tests and publishes the site.

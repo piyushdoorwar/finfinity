@@ -11,3 +11,32 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .panel dl { margin: 12px 0; }
 .panel dl div { display: flex; justify-content: space-between; }
 footer { padding: 8px 16px; text-align: center; font-size: 14px; opacity: 0.8; }
+.buttons { display: flex; gap: 8px; }
+button.quiet { background: #17425c; color: #eef7fb; }
+button:disabled { opacity: 0.5; cursor: default; }
+header span { font-variant-numeric: tabular-nums; }
+progress { appearance: none; width: 100%; height: 6px; border: 0; background: #12344a; }
+progress::-webkit-progress-bar { background: #12344a; }
+progress::-webkit-progress-value { background: linear-gradient(90deg, #4fd1a5, #ffdd55); transition: width 0.35s ease; }
+progress::-moz-progress-bar { background: #4fd1a5; }
+.urgent { color: #ff8a73; animation: beat 1s infinite; }
+@keyframes beat { 50% { transform: scale(1.12); } }
+.title h1 { font-size: 40px; color: #ffdd55; letter-spacing: 1px; }
+.title p { margin: 8px 0 16px; }
+.rotate { display: none; }
+@media (orientation: portrait) and (max-width: 600px) and (pointer: coarse) { .rotate { display: block; text-align: center; padding: 0 16px; color: #ffdd55; } }
+@media (max-height: 500px) { footer { display: none; } header { padding: 4px 12px; } }
+@media (max-width: 480px) { header { padding: 8px; gap: 8px; font-size: 14px; } button { min-width: 0; padding: 0 10px; } }
+@media (prefers-reduced-motion: reduce) { .urgent { animation: none; } progress::-webkit-progress-value { transition: none; } }
+.levels { display: flex; justify-content: center; gap: 6px; list-style: none; padding: 0; margin: 0 0 8px; }
+.levels button { min-width: 44px; padding: 0; }
+.title .name { font-size: 14px; margin: 0 0 12px; }
+.choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.panel { animation: rise 0.45s cubic-bezier(0.2, 1.5, 0.4, 1); max-height: 100%; overflow-y: auto; }
+.panel h1 { color: #ffdd55; }
+.panel.title { width: min(330px, 94%); box-shadow: 0 12px 40px #0008; }
+button { box-shadow: 0 3px 0 #0005; transition: transform 0.08s; }
+button:active:not(:disabled) { transform: translateY(2px) scale(0.97); }
+@keyframes rise { from { opacity: 0; transform: translate(-50%, -40%) scale(0.9); } }
+@media (max-height: 500px) { .panel { padding: 8px 12px; } .title h1 { font-size: 26px; } .panel dl { margin: 4px 0; } }
+@media (prefers-reduced-motion: reduce) { .panel { animation: none; } }

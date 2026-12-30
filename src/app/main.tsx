@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { createSession } from '../game/session';
+import { createAudio } from '../game/view/audio';
 import { App } from './App';
 import './style.css';
 
@@ -9,4 +10,4 @@ const session = createSession({ seed: number('seed'), duration: number('duration
 
 Object.assign(window, { __finfinity: { snapshot: () => structuredClone(session.game) } });
 
-createRoot(document.getElementById('root')!).render(<App session={session} />);
+createRoot(document.getElementById('root')!).render(<App session={session} audio={createAudio()} />);

@@ -1,85 +1,398 @@
 import * as Phaser from 'phaser';
 import { FISH, ORIGIN, WATER_Y, WORLD } from '../rules/config';
 import { guideEnd } from '../rules/guide';
-import type { Fish } from '../rules/types';
+import type { Fish, Game } from '../rules/types';
 import { bindInput } from '../input';
 import type { Session } from '../session';
+import { BOAT, createArt, RES, type Swimmer } from '../view/art';
+import type { Audio } from '../view/audio';
+import { detect, watch, type GameEvent, type Seen } from '../view/events';
+import { FishSprite } from '../view/fish';
+import { lineCurve, spring, type Point } from '../view/motion';
 
-/** Draws placeholder shapes from the game state. It never decides a result. */
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  life: number;
+  size: number;
+  colour: number;
+  gravity: number;
+  ring?: boolean;
+}
+
+/** Draws the game state and reacts to what happened. It never changes a result. */
 class ExpeditionScene extends Phaser.Scene {
-  private layer!: Phaser.GameObjects.Graphics;
-  private input_!: ReturnType<typeof bindInput>;
+  private controls!: ReturnType<typeof bindInput>;
+  private behind!: Phaser.GameObjects.Graphics;
+  private rig!: Phaser.GameObjects.Graphics;
+  private front!: Phaser.GameObjects.Graphics;
+  private boat!: Phaser.GameObjects.Image;
+  private fisher!: Phaser.GameObjects.Image;
+  private fish = new Map<number, FishSprite>();
+  private particles: Particle[] = [];
+  private bubbles: { x: number; y: number; size: number; speed: number }[] = [];
+  private shown: Game | null = null;
+  private seen!: Seen;
+  private time_ = 0;
+  private last = 0;
+  private cheer = 0;
+  private things = new Map<number, Phaser.GameObjects.Image>();
+  // Springs give the boat and rod their weight.
+  private dip = spring(90, 7);
+  private bend = spring(160, 9);
+  private windUp = 0;
+  private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  constructor(private session: Session, private stage: HTMLElement) {
+  constructor(private session: Session, private stage: HTMLElement, private audio: Audio) {
     super('expedition');
   }
 
   create() {
-    this.drawBackdrop(this.add.graphics());
-    this.layer = this.add.graphics();
-    this.input_ = bindInput(this.stage, this.game.canvas, this.session);
-    this.stage.dataset.ready = 'true';
-    this.events.once('destroy', () => this.input_.destroy());
-  }
-
-  update(_time: number, delta: number) {
-    this.input_.update(delta / 1000);
-    this.session.advance(delta);
-    this.draw();
-  }
-
-  private drawBackdrop(g: Phaser.GameObjects.Graphics) {
-    g.fillStyle(0xbfe6f2).fillRect(0, 0, WORLD.width, WATER_Y);
-    g.fillGradientStyle(0x2aa7a0, 0x2aa7a0, 0x0b3a55, 0x0b3a55).fillRect(0, WATER_Y, WORLD.width, WORLD.height - WATER_Y);
-    g.fillStyle(0x8a7350).fillRect(0, WORLD.height - 14, WORLD.width, 14);
-    g.lineStyle(3, 0xffffff, 0.6).lineBetween(0, WATER_Y, WORLD.width, WATER_Y);
-    // Boat and fisher.
-    g.fillStyle(0x7a3f24).fillPoints(
-      [{ x: 340, y: 94 }, { x: 460, y: 94 }, { x: 436, y: 118 }, { x: 364, y: 118 }].map((p) => new Phaser.Math.Vector2(p.x, p.y)),
-      true,
-    );
-    g.fillStyle(0x27303f).fillRect(370, 64, 18, 30).fillCircle(379, 55, 10);
-    g.lineStyle(3, 0x27303f).lineBetween(384, 74, ORIGIN.x, ORIGIN.y - 30).lineBetween(ORIGIN.x, ORIGIN.y - 30, ORIGIN.x, ORIGIN.y);
-  }
-
-  private drawFish(g: Phaser.GameObjects.Graphics, fish: Fish, x: number, y: number) {
-    const { radius } = FISH[fish.kind];
-    const facing = fish.vx < 0 ? -1 : 1;
-    g.fillStyle(fish.kind === 'small' ? 0xdfe9ef : 0xf2a53a);
-    g.fillEllipse(x, y, radius * 2.2, radius * 1.4);
-    g.fillTriangle(x - facing * radius, y, x - facing * radius * 1.7, y - radius * 0.7, x - facing * radius * 1.7, y + radius * 0.7);
-    g.fillStyle(0x10202c).fillCircle(x + facing * radius * 0.6, y - radius * 0.15, Math.max(2, radius * 0.12));
-  }
-
-  private draw() {
-    const { game } = this.session;
-    const { line } = game;
-    const g = this.layer.clear();
-    for (const fish of game.fish) this.drawFish(g, fish, fish.x, fish.y);
-    if (line.phase === 'ready') {
-      const end = guideEnd(game.aim);
-      for (let i = 1; i <= 8; i++) {
-        g.fillStyle(0xffffff, 0.9 - i * 0.08);
-        g.fillCircle(ORIGIN.x + ((end.x - ORIGIN.x) * i) / 8, ORIGIN.y + ((end.y - ORIGIN.y) * i) / 8, 3);
-      }
-      return;
+    createArt(this);
+    this.cameras.main.setZoom(RES).centerOn(WORLD.width / 2, WORLD.height / 2);
+    this.add.image(0, 0, 'sky').setOrigin(0).setScale(1 / RES);
+    this.add.image(0, WATER_Y, 'deep').setOrigin(0).setScale(1 / RES);
+    this.behind = this.add.graphics().setDepth(1);
+    this.boat = this.add.image(ORIGIN.x - 6, WATER_Y, 'boat').setOrigin(0.5, BOAT.waterline / BOAT.height).setScale(1 / RES).setDepth(5);
+    this.fisher = this.add.image(ORIGIN.x - 28, WATER_Y, 'fisher').setOrigin(0.5, 1).setScale(1 / RES).setDepth(4);
+    this.rig = this.add.graphics().setDepth(6);
+    this.front = this.add.graphics().setDepth(7);
+    for (let i = 0; i < 26; i++) {
+      this.bubbles.push({
+        x: Math.random() * WORLD.width,
+        y: WATER_Y + Math.random() * (WORLD.height - WATER_Y),
+        size: 1 + Math.random() * 2.6,
+        speed: 8 + Math.random() * 22,
+      });
     }
-    g.lineStyle(2, 0xffffff, 0.9).lineBetween(ORIGIN.x, ORIGIN.y, line.x, line.y);
-    if (line.caught) this.drawFish(g, line.caught, line.x, line.y);
-    g.fillStyle(0xffdd55).fillCircle(line.x, line.y, 5);
+    this.controls = bindInput(this.stage, this.game.canvas, this.session);
+    this.events.once('destroy', () => this.controls.destroy());
+    this.stage.dataset.ready = 'true';
+  }
+
+  update() {
+    // Real elapsed time: Phaser smooths its delta, which would slow the clock on slow frames.
+    const now = performance.now();
+    const delta = this.last ? now - this.last : 0;
+    this.last = now;
+    const paused = this.session.paused && this.shown !== null;
+    this.controls.update(delta / 1000);
+    this.session.advance(delta);
+    const { game } = this.session;
+    if (game !== this.shown) this.reset(game);
+    const result = detect(this.seen, game);
+    this.seen = result.seen;
+    result.events.forEach((event) => this.react(event, game));
+    // The water keeps moving on the title screen, but holds still while paused mid-round.
+    const seconds = paused && game.tick > 0 ? 0 : Math.min(delta / 1000, 0.05);
+    this.time_ += seconds;
+    this.cheer = Math.max(0, this.cheer - seconds);
+    this.tweens.timeScale = seconds ? 1 : 0;
+    this.drawWater(seconds);
+    this.drawFish(game, seconds);
+    this.drawRig(game, seconds);
+    this.drawParticles(seconds);
+  }
+
+  private reset(game: Game) {
+    this.shown = game;
+    this.seen = watch(game);
+    this.fish.forEach((sprite) => sprite.destroy());
+    this.fish.clear();
+    this.things.forEach((image) => image.destroy());
+    this.things.clear();
+    this.particles = [];
+    this.cheer = 0;
+  }
+
+  private react(event: GameEvent, game: Game) {
+    this.audio.play(event, game.status === 'cleared');
+    const { x, y } = game.line;
+    if (event.type === 'splash') this.splash(event.x);
+    if (event.type === 'hit') {
+      this.burst(x, y, 12, 0xffffff, 90);
+      this.particles.push({ x, y, vx: 0, vy: 0, age: 0, life: 0.35, size: 34, colour: 0xfff3b0, gravity: 0, ring: true });
+      if (!this.calm) this.cameras.main.shake(110, 0.004);
+    }
+    if (event.type === 'cast') {
+      this.windUp = 0.16;
+      this.bend.kick(-9);
+    }
+    if (event.type === 'hit') this.dip.kick(46);
+    if (event.type === 'miss' && game.line.y > WATER_Y) this.popup(x, Math.min(y, WORLD.height - 30), 'Miss', 20, '#cfe9f5');
+    if (event.type === 'landed') {
+      this.dip.kick(event.kind === 'large' ? 75 : 40);
+      this.toCrate(event.kind);
+      if (event.kind === 'boot') this.popup(ORIGIN.x + 56, ORIGIN.y - 24, 'Just a boot', 24, '#d9c79a');
+      else {
+        this.cheer = 0.8;
+        this.burst(ORIGIN.x, ORIGIN.y, event.value > 80 ? 26 : 14, 0xffd84d, 150);
+        this.popup(ORIGIN.x + 56, ORIGIN.y - 24, `+${event.value}`, event.value > 80 ? 34 : 26);
+        if (event.streak > 1) this.popup(ORIGIN.x + 60, ORIGIN.y + 8, `${event.streak} in a row!`, 20, '#8ff7c8');
+      }
+    }
+    if (event.type === 'quota') {
+      this.popup(WORLD.width / 2, 210, 'Quota reached!', 40);
+      this.burst(WORLD.width / 2, 210, 40, 0x9ff0c8, 260);
+    }
+  }
+
+  /** The catch arcs from the rod into the crate, then squashes as it lands. */
+  private toCrate(kind: Fish['kind']) {
+    const image = this.add.image(ORIGIN.x, ORIGIN.y - 12, kind).setScale(0.8 / RES).setDepth(8);
+    const from = { x: image.x, y: image.y };
+    const to = { x: ORIGIN.x - 52, y: WATER_Y - 18 };
+    this.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: 420,
+      onUpdate: (tween) => {
+        const k = tween.getValue() ?? 1;
+        image.setPosition(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k - Math.sin(k * Math.PI) * 58);
+        image.setRotation(-k * Math.PI * 1.5);
+      },
+      onComplete: () => {
+        this.tweens.add({ targets: image, scaleX: 0.7, scaleY: 0.15, alpha: 0, duration: 200, onComplete: () => image.destroy() });
+      },
+    });
+  }
+
+  private popup(x: number, y: number, label: string, size: number, color = '#ffe36b') {
+    const text = this.add
+      .text(x, y, label, { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, fontStyle: 'bold', color, stroke: '#3a2400', strokeThickness: 5 })
+      .setOrigin(0.5)
+      .setResolution(RES)
+      .setDepth(8)
+      .setScale(0.5);
+    this.tweens.add({ targets: text, scale: 1, duration: 220, ease: 'Back.Out' });
+    this.tweens.add({ targets: text, y: y - 40, alpha: 0, delay: 500, duration: 700, onComplete: () => text.destroy() });
+  }
+
+  private burst(x: number, y: number, count: number, colour: number, force: number) {
+    for (let i = 0; i < (this.calm ? count / 3 : count); i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = force * (0.4 + Math.random() * 0.6);
+      this.particles.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, life: 0.5 + Math.random() * 0.4, size: 1.5 + Math.random() * 2.5, colour, gravity: 160 });
+    }
+  }
+
+  private splash(x: number) {
+    for (let i = 0; i < 16; i++) {
+      this.particles.push({ x: x + (Math.random() - 0.5) * 14, y: WATER_Y, vx: (Math.random() - 0.5) * 110, vy: -40 - Math.random() * 130, age: 0, life: 0.6, size: 1.5 + Math.random() * 2, colour: 0xeafcff, gravity: 420 });
+    }
+    this.particles.push({ x, y: WATER_Y, vx: 0, vy: 0, age: 0, life: 0.5, size: 28, colour: 0xffffff, gravity: 0, ring: true });
+  }
+
+  private wave(x: number) {
+    return WATER_Y + Math.sin(x * 0.045 + this.time_ * 2.1) * 2.2 + Math.sin(x * 0.017 - this.time_ * 1.3) * 1.6;
+  }
+
+  private drawWater(seconds: number) {
+    const g = this.behind.clear();
+    const t = this.calm ? this.time_ * 0.25 : this.time_;
+    // Clouds.
+    for (const [offset, y, scale, speed] of [[60, 28, 1, 6], [330, 18, 0.7, 4], [590, 52, 0.55, 8]]) {
+      const x = ((offset + t * speed) % (WORLD.width + 140)) - 70;
+      g.fillStyle(0xffffff, 0.85);
+      for (const [dx, dy, r] of [[-22, 4, 13], [-4, -4, 19], [18, 2, 15], [34, 7, 9]]) {
+        g.fillEllipse(x + dx * scale, y + dy * scale, r * 2.4 * scale, r * 1.5 * scale);
+      }
+    }
+    // Light rays.
+    for (let i = 0; i < 6; i++) {
+      const x = 60 + i * 135 + Math.sin(t * 0.35 + i * 1.7) * 30;
+      const alpha = 0.055 + 0.025 * Math.sin(t * 0.8 + i * 2.3);
+      // Stacked bands fade each ray out with depth.
+      const bands = 14;
+      const at = (dx: number, lean: number, k: number) => new Phaser.Math.Vector2(x + dx - lean * k, WATER_Y + 430 * k);
+      for (let band = 0; band < bands; band++) {
+        const [top, bottom] = [band / bands, (band + 1) / bands];
+        g.fillStyle(0xd8fff2, alpha * (1 - top) ** 1.4);
+        g.fillPoints([at(0, 150, top), at(34, 94, top), at(34, 94, bottom), at(0, 150, bottom)], true);
+      }
+    }
+    // Caustic glints below the surface.
+    for (let i = 0; i < 22; i++) {
+      const x = (i * 41 + Math.sin(t + i) * 14 + WORLD.width) % WORLD.width;
+      g.lineStyle(1.5, 0xe8fffb, 0.12 + 0.1 * Math.sin(t * 2 + i * 1.3));
+      g.lineBetween(x - 9, WATER_Y + 10 + (i % 4) * 9, x + 9, WATER_Y + 12 + (i % 4) * 9);
+    }
+    // Weeds.
+    const weeds = [[18, 120], [34, 82], [62, 58], [140, 40], [262, 66], [276, 44], [566, 74], [584, 50], [690, 96], [742, 140], [760, 92], [786, 120]];
+    weeds.forEach(([baseX, height], i) => {
+      let px = baseX;
+      let py = WORLD.height - 10;
+      for (let part = 1; part <= 8; part++) {
+        const k = part / 8;
+        const x = baseX + Math.sin(t * 1.1 + i + k * 2.4) * 13 * k;
+        const y = WORLD.height - 10 - height * k;
+        g.lineStyle(7 * (1 - k) + 1.5, i % 2 ? 0x2f9e6a : 0x1f7a58, 0.95).lineBetween(px, py, x, y);
+        if (part % 2 === 0 && part < 8) g.fillStyle(0x3fb67a, 0.8).fillEllipse(x + (part % 4 ? 6 : -6), y, 11, 4);
+        px = x;
+        py = y;
+      }
+    });
+    // Bubbles and specks.
+    for (const b of this.bubbles) {
+      b.y -= b.speed * seconds;
+      if (b.y < WATER_Y + 6) {
+        b.y = WORLD.height - 10;
+        b.x = Math.random() * WORLD.width;
+      }
+      const x = b.x + Math.sin(t * 2 + b.speed) * 3;
+      g.lineStyle(0.8, 0xdffaff, 0.5).strokeCircle(x, b.y, b.size);
+      g.fillStyle(0xffffff, 0.55).fillCircle(x - b.size * 0.3, b.y - b.size * 0.3, b.size * 0.25);
+    }
+    for (let i = 0; i < 40; i++) {
+      const x = (i * 97 + t * (3 + (i % 5))) % WORLD.width;
+      const y = WATER_Y + 20 + ((i * 53) % 450) + Math.sin(t * 0.7 + i) * 6;
+      g.fillStyle(0xd9fff6, 0.25).fillCircle(x, y, 1);
+    }
+    // Surface.
+    const surface: Phaser.Math.Vector2[] = [];
+    for (let x = 0; x <= WORLD.width; x += 10) surface.push(new Phaser.Math.Vector2(x, this.wave(x)));
+    g.fillStyle(0x35c4b4, 1);
+    g.fillPoints([...surface, new Phaser.Math.Vector2(WORLD.width, WATER_Y + 8), new Phaser.Math.Vector2(0, WATER_Y + 8)], true);
+    g.lineStyle(2.5, 0xf2ffff, 0.85).strokePoints(surface);
+  }
+
+  private drawFish(game: Game, seconds: number) {
+    const alive = new Set<number>();
+    const { line } = game;
+    const show = (fish: Fish, x: number, y: number, hooked: boolean) => {
+      alive.add(fish.id);
+      if (fish.kind === 'pearl' || fish.kind === 'boot') return this.drawThing(fish, x, y, hooked);
+      const kind: Swimmer = fish.kind;
+      const heading = fish.vx < 0 ? -1 : 1;
+      let sprite = this.fish.get(fish.id);
+      if (!sprite) this.fish.set(fish.id, (sprite = new FishSprite(this, kind, heading)));
+      // A nearby hook makes a fish beat its tail harder. It does not change its path.
+      const near = line.phase === 'casting' ? Math.max(0, 1 - Math.hypot(line.x - x, line.y - y) / 130) : 0;
+      // Nose follows the climb or dive.
+      const tilt = FISH[kind].dip ? Math.cos(game.tick / 60 * 1.7 + fish.id * 2) * 0.28 : 0;
+      sprite.update(seconds, x, y, heading, Math.abs(fish.vx), hooked, this.calm, near * 2, tilt);
+    };
+    for (const fish of game.fish) show(fish, fish.x, fish.y, false);
+    // The hook is in the mouth, so the body hangs below it.
+    if (line.caught) show(line.caught, line.x, line.y + FISH[line.caught.kind].radius, true);
+    for (const [id, sprite] of this.fish) {
+      if (!alive.has(id)) {
+        sprite.destroy();
+        this.fish.delete(id);
+      }
+    }
+    for (const [id, image] of this.things) {
+      if (!alive.has(id)) {
+        image.destroy();
+        this.things.delete(id);
+      }
+    }
+  }
+
+  private drawThing(fish: Fish, x: number, y: number, hooked: boolean) {
+    let image = this.things.get(fish.id);
+    if (!image) this.things.set(fish.id, (image = this.add.image(x, y, fish.kind).setScale(1 / RES).setDepth(2)));
+    const sway = Math.sin(this.time_ * (hooked ? 7 : 1.4) + fish.id) * (hooked ? 0.3 : fish.kind === 'boot' ? 0.14 : 0);
+    image.setPosition(x, y).setRotation(sway);
+    // The pearl glints now and then.
+    const glint = Math.max(0, Math.sin(this.time_ * 2.4 + fish.id)) ** 6;
+    if (fish.kind === 'pearl' && glint > 0.05) {
+      this.behind.lineStyle(2, 0xffffff, glint);
+      this.behind.lineBetween(x - 20 * glint, y - 4, x + 20 * glint, y - 4).lineBetween(x, y - 4 - 20 * glint, x, y - 4 + 20 * glint);
+      this.behind.fillStyle(0xfff6c8, glint * 0.3).fillCircle(x, y, 22);
+    }
+  }
+
+  private drawRig(game: Game, seconds: number) {
+    const { line } = game;
+    const bob = Math.sin(this.time_ * 1.8) * (this.calm ? 0.6 : 2);
+    const roll = Math.sin(this.time_ * 1.2) * (this.calm ? 0.008 : 0.03);
+    const dip = this.dip.step(0, seconds);
+    this.windUp = Math.max(0, this.windUp - seconds);
+    this.boat.setPosition(ORIGIN.x - 6, WATER_Y + bob + dip * 0.5).setRotation(roll + dip * 0.004);
+    // Squash on a heavy landing.
+    this.boat.setScale((1 + dip * 0.006) / RES, (1 - dip * 0.006) / RES);
+    const jump = this.cheer > 0 ? Math.abs(Math.sin(this.cheer * 12)) * 7 : 0;
+    const seat = WATER_Y - 6 + bob + dip * 0.5 - jump;
+    this.fisher.setPosition(ORIGIN.x - 28, seat).setRotation(roll);
+
+    // The rod tip is the line's start in the rules; the bend only nudges what is drawn.
+    const load = line.phase === 'returning' && line.caught ? (line.caught.kind === 'large' ? 1 : 0.5) : 0;
+    // A wind-up: the rod draws back before it whips forward.
+    const draw = this.windUp / 0.16;
+    const bend = this.bend.step(load, seconds);
+    const tip: Point = { x: ORIGIN.x + bend * 3 - draw * 26, y: ORIGIN.y - 24 + bend * 8 - draw * 10 };
+    const hand: Point = { x: ORIGIN.x - 16, y: seat - 14 };
+    const g = this.rig.clear();
+    const rod = lineCurve(hand, tip, -9 - bend * 3, 10).map((p) => new Phaser.Math.Vector2(p.x, p.y));
+    g.lineStyle(3, 0x4a2a12).strokePoints(rod);
+    g.lineStyle(5, 0xc77f16).lineBetween(ORIGIN.x - 27, seat - 20, hand.x, hand.y);
+    g.fillStyle(0xe8b48c).fillCircle(hand.x, hand.y, 3.4);
+    g.fillStyle(0x30363d).fillCircle(hand.x + 5, hand.y - 2, 3);
+
+    const end: Point = line.phase === 'ready' ? { x: tip.x, y: WATER_Y - 6 + Math.sin(this.time_ * 3) * 1.5 } : { x: line.x, y: line.y };
+    const sag = line.phase === 'casting' ? 14 : line.phase === 'returning' && !line.caught ? 5 : 0;
+    g.lineStyle(1.4, 0xf5fbff, 0.95).strokePoints(lineCurve(tip, end, sag, 16).map((p) => new Phaser.Math.Vector2(p.x, p.y)));
+    if (!line.caught) {
+      g.lineStyle(2.2, 0xdfe6ea);
+      g.beginPath();
+      g.moveTo(end.x, end.y - 4);
+      g.lineTo(end.x, end.y + 3);
+      g.arc(end.x - 4, end.y + 3, 4, 0, Math.PI * 1.1);
+      g.strokePath();
+      g.fillStyle(0xff5a4a).fillCircle(end.x, end.y - 5, 3);
+    }
+
+    const f = this.front.clear();
+    if (line.phase === 'tangled') {
+      // A spinning knot shows the wait.
+      const spin = this.time_ * 9;
+      for (let i = 0; i < 8; i++) {
+        const a = spin + (i / 8) * Math.PI * 2;
+        f.fillStyle(0xff8a73, i / 8).fillCircle(ORIGIN.x + Math.cos(a) * 14, WATER_Y + 26 + Math.sin(a) * 14, 3);
+      }
+    }
+    // Bubbles trail a flying hook.
+    if (line.phase === 'casting' && line.y > WATER_Y && seconds && Math.random() < 0.6) {
+      this.particles.push({ x: line.x, y: line.y, vx: (Math.random() - 0.5) * 20, vy: -20 - Math.random() * 30, age: 0, life: 0.5, size: 1 + Math.random() * 2, colour: 0xdffaff, gravity: -30 });
+    }
+    if (line.phase === 'ready' && game.status === 'playing') {
+      const to = guideEnd(game.aim);
+      for (let i = 2; i <= 9; i++) {
+        const k = (i + (this.time_ * 2) % 1) / 10;
+        f.fillStyle(0xffffff, 0.95 - k * 0.7);
+        f.fillCircle(ORIGIN.x + (to.x - ORIGIN.x) * k, ORIGIN.y + (to.y - ORIGIN.y) * k, 3.2 - k * 1.4);
+      }
+    }
+  }
+
+  private drawParticles(seconds: number) {
+    // Drawn on the front layer, which drawRig has just cleared.
+    this.particles = this.particles.filter((p) => (p.age += seconds) < p.life);
+    for (const p of this.particles) {
+      const k = p.age / p.life;
+      p.vy += p.gravity * seconds;
+      p.x += p.vx * seconds;
+      p.y += p.vy * seconds;
+      if (p.ring) this.front.lineStyle(2.5, p.colour, 1 - k).strokeEllipse(p.x, p.y, p.size * 2 * k + 6, (p.size * 2 * k + 6) * (p.y <= WATER_Y ? 0.3 : 1));
+      else this.front.fillStyle(p.colour, 1 - k).fillCircle(p.x, p.y, p.size);
+    }
   }
 }
 
-export function startRenderer(stage: HTMLElement, session: Session) {
+export function startRenderer(stage: HTMLElement, session: Session, audio: Audio) {
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: stage,
-    width: WORLD.width,
-    height: WORLD.height,
+    width: WORLD.width * RES,
+    height: WORLD.height * RES,
     banner: false,
     audio: { noAudio: true },
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-    scene: new ExpeditionScene(session, stage),
+    scene: new ExpeditionScene(session, stage, audio),
   });
   return () => game.destroy(true);
 }
