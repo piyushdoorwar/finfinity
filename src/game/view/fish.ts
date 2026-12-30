@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
-import { FISH_ART, RES, SLICES, type Swimmer } from './art';
+import { RES, SLICES } from './art';
+import { sizeOf, type Species } from './species';
 import { bodyWave, tailRate, turnTowards } from './motion';
 
 /** One drawn fish: a row of slices that ripple from nose to tail. */
@@ -9,19 +10,19 @@ export class FishSprite {
   private phase = Math.random() * Math.PI * 2;
   private facing: number;
 
-  constructor(scene: Phaser.Scene, private kind: Swimmer, facing: 1 | -1) {
+  constructor(scene: Phaser.Scene, private species: Species, facing: 1 | -1) {
     this.facing = facing;
-    const { length } = FISH_ART[kind];
+    const { length } = sizeOf(species);
     for (let i = 0; i < SLICES; i++) {
       this.slices.push(
-        scene.add.image(-length / 2 + (i * length) / SLICES, 0, kind, i).setOrigin(0, 0.5).setScale(1 / RES),
+        scene.add.image(-length / 2 + (i * length) / SLICES, 0, species, i).setOrigin(0, 0.5).setScale(1 / RES),
       );
     }
     this.root = scene.add.container(0, 0, this.slices).setDepth(3);
   }
 
   update(seconds: number, x: number, y: number, heading: 1 | -1, speed: number, hooked: boolean, calm: boolean, startled: number, tilt: number) {
-    const { length, height } = FISH_ART[this.kind];
+    const { length, height } = sizeOf(this.species);
     this.phase += seconds * tailRate(speed, hooked) * (1 + startled);
     this.facing = turnTowards(this.facing, heading, seconds);
     const amplitude = height * (hooked ? (calm ? 0.12 : 0.24) : 0.12);

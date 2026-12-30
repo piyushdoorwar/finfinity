@@ -1,7 +1,8 @@
 /** Stand-in players for checking balance. */
 import { FISH, LINE, ORIGIN } from '../../src/game/rules/config';
 import { cast, createGame, payout, step } from '../../src/game/rules/game';
-import type { Fish, Game } from '../../src/game/rules/types';
+import { LEVELS } from '../../src/game/rules/levels';
+import type { Fish, Game, PowerUp } from '../../src/game/rules/types';
 
 function chance(seed: number) {
   let s = seed;
@@ -51,19 +52,51 @@ export const careful = (seed: number): Player => {
   };
 };
 
-export function clearRate(level: number, make: (seed: number) => Player, rounds = 200) {
-  let cleared = 0;
-  const scores: number[] = [];
-  for (let seed = 1; seed <= rounds; seed++) {
-    const game = createGame(seed, 60, level);
-    const player = make(seed * 7919);
-    while (game.status === 'playing') {
-      player(game);
-      step(game);
-    }
-    if (game.status === 'cleared') cleared++;
-    scores.push(game.score);
+/** A person still learning: aims at whatever is nearest, leads it only half way and wobbles. */
+export const casual = (seed: number): Player => {
+  const r = chance(seed);
+  let wait = 0;
+  return (game) => {
+    if (game.line.phase !== 'ready') return void (wait = 0);
+    if (wait === 0) wait = 35 + Math.round(r() * 30);
+    if (--wait > 0) return;
+    const far = (f: Fish) => Math.hypot(f.x - ORIGIN.x, f.y - ORIGIN.y);
+    const fish = game.fish.filter((f) => f.kind !== 'boot' && far(f) < LINE.reach).sort((a, b) => far(a) - far(b))[Math.floor(r() * 3)];
+    if (!fish) return;
+    const x = fish.x + (fish.vx * far(fish)) / LINE.castSpeed / 2;
+    game.aim = Math.atan2(fish.y - ORIGIN.y, x - ORIGIN.x) + gauss(r) * 0.05;
+    cast(game);
+  };
+};
+
+export function playLevel(seed: number, level: number, make: (seed: number) => Player, score = 0, powerUps: PowerUp[] = []) {
+  const game = createGame(seed, 60, level, score, powerUps);
+  const player = make(seed * 7919);
+  while (game.status === 'playing') {
+    player(game);
+    step(game);
   }
-  scores.sort((a, b) => a - b);
-  return { rate: cleared / rounds, median: scores[rounds >> 1], p20: scores[Math.floor(rounds * 0.2)], p98: scores[Math.floor(rounds * 0.98)] };
+  return game;
+}
+
+/** Plays whole runs without buying anything; returns the share that got past each level. */
+export function runs(make: (seed: number) => Player, count = 200) {
+  const passed = LEVELS.map(() => 0);
+  for (let seed = 1; seed <= count; seed++) {
+    let score = 0;
+    for (let level = 0; level < LEVELS.length; level++) {
+      const game = playLevel(seed * 31 + level, level, make, score);
+      if (game.status !== 'cleared') break;
+      score = game.score;
+      passed[level]++;
+    }
+  }
+  return passed.map((n) => n / count);
+}
+
+/** Average points one level earns. */
+export function earnings(level: number, make: (seed: number) => Player, powerUps: PowerUp[] = [], rounds = 200) {
+  let total = 0;
+  for (let seed = 1; seed <= rounds; seed++) total += playLevel(seed, level, make, 0, powerUps).score;
+  return total / rounds;
 }

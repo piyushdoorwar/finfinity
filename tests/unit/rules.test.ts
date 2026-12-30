@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FISH, LINE, ORIGIN, STEP, WATER_Y, WORLD } from '../../src/game/rules/config';
+import { BIG_HOOK_REACH, FISH, LINE, SLOW_WATER, TWIN, ORIGIN, STEP, WATER_Y, WORLD } from '../../src/game/rules/config';
 import { LEVELS } from '../../src/game/rules/levels';
-import { aimAt, cast, createGame, nudgeAim, payout, step } from '../../src/game/rules/game';
+import { aimAt, cast, createGame, hookPoints, nudgeAim, payout, step } from '../../src/game/rules/game';
 import type { Fish, FishKind, Game } from '../../src/game/rules/types';
 
 const fish = (kind: FishKind, x: number, y: number, vx = 0): Fish => ({ id: 900, kind, x, y, vx, homeY: y });
@@ -108,14 +108,14 @@ describe('line', () => {
     const game = withFish(far, near);
     castAt(game, 400, 500);
     while (game.line.phase === 'casting') step(game);
-    expect(game.line.caught?.id).toBe(1);
+    expect(game.line.caught[0]?.id).toBe(1);
     expect(game.hits).toBe(1);
 
     // A grazing contact that falls between two step positions.
     const graze = withFish(fish('small', 400 + 13.9, ORIGIN.y + 205));
     castAt(graze, 400, 500);
     while (graze.line.phase === 'casting') step(graze);
-    expect(graze.line.caught).not.toBeNull();
+    expect(graze.line.caught[0]).not.toBeNull();
   });
 
   it('L5 returns empty at full length or on leaving the water', () => {
@@ -132,7 +132,7 @@ describe('line', () => {
     castAt(deep, 400, 500);
     while (deep.line.phase === 'casting') step(deep);
     expect(deep.line.y).toBeCloseTo(WORLD.height);
-    expect(deep.line.caught).toBeNull();
+    expect(deep.line.caught[0]).toBeNull();
   });
 
   it('L6 returns faster when empty than with a small fish, and slowest with a large one', () => {
@@ -184,7 +184,7 @@ describe('score and timer', () => {
     const late = { ...createGame(1, 1), fish: [fish('large', 400, 500)] };
     castAt(late, 400, 550);
     run(late, 1.2);
-    expect(late.line.caught).not.toBeNull();
+    expect(late.line.caught[0]).not.toBeNull();
     expect(late.score).toBe(0);
     expect(late.status).toBe('failed');
     expect(cast(late)).toBe(false);
@@ -241,5 +241,50 @@ describe('rules that reward aim', () => {
     run(game, 1);
     expect(depth('reef').y).not.toBeCloseTo(before.reef);
     expect(depth('pearl')).toEqual(before.pearl);
+  });
+});
+
+describe('power-ups', () => {
+  const twin = (...list: Fish[]): Game => ({ ...createGame(1, 60, 1, 0, ['twin']), fish: list });
+
+  it('G2 starts a level with the score carried into it', () => {
+    const game = createGame(1, 60, 1, 600);
+    expect([game.score, game.quota]).toEqual([600, LEVELS[1].quota]);
+  });
+
+  it('P3 circles two hooks and lands both catches, in order', () => {
+    const [a, b] = hookPoints(twin(), 400, 300, 0);
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeCloseTo(2 * TWIN.radius);
+    const game = twin({ ...fish('small', 400, 250), id: 1 }, { ...fish('large', 400, 320), id: 2 });
+    castAt(game, 400, 500);
+    while (game.line.phase === 'casting') step(game);
+    expect(game.line.caught.filter(Boolean)).toHaveLength(2);
+    runUntilReady(game);
+    expect(game.score).toBe(payout('small', 0) + payout('large', 1));
+    expect(game.fish).toHaveLength(2);
+  });
+
+  it('P3 comes in a short way after a lone catch', () => {
+    const game = twin(fish('small', 400, 300));
+    castAt(game, 400, 500);
+    while (game.line.phase === 'casting') step(game);
+    // Struck about 191 units out, so it turns some 70 further on, well short of the seabed.
+    expect(game.line.y - ORIGIN.y).toBeGreaterThan(240);
+    expect(game.line.y - ORIGIN.y).toBeLessThan(290);
+    runUntilReady(game);
+    expect(game.score).toBe(25);
+  });
+
+  it('P1 reaches further, lasts longer and slows the water', () => {
+    const wide = FISH.small.radius + BIG_HOOK_REACH - 1;
+    for (const [powerUps, caught] of [[[], false], [['bighook'], true]] as const) {
+      const game = { ...createGame(1, 60, 1, 0, [...powerUps]), fish: [fish('small', 400 + wide, 300)] };
+      castAt(game, 400, 500);
+      while (game.line.phase === 'casting') step(game);
+      expect(game.line.caught[0] !== null).toBe(caught);
+    }
+    expect(createGame(1, 60, 1, 0, ['time']).timeLeft).toBe(75);
+    const [plain, slow] = [createGame(5, 60, 1), createGame(5, 60, 1, 0, ['slow'])];
+    expect(slow.fish[0].vx).toBeCloseTo(plain.fish[0].vx * SLOW_WATER);
   });
 });

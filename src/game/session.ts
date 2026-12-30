@@ -1,8 +1,9 @@
 import { cast, createGame } from './rules/game';
 import { createLoop } from './rules/loop';
+import { POWER_UPS } from './rules/config';
 import { LEVELS } from './rules/levels';
-import type { Game, Status } from './rules/types';
-import { loadProgress, saveResult } from './progress';
+import type { Game, PowerUp, Status } from './rules/types';
+import { loadProgress, newRun, saveResult } from './progress';
 
 export interface Hud {
   score: number;
@@ -15,17 +16,23 @@ export interface Hud {
   level: number;
   quota: number;
   streak: number;
-  /** Highest level that may be played. */
-  unlocked: number;
+  /** Score available to the shop before this level. */
+  bank: number;
   best: number;
+  /** Power-ups chosen for the next try. */
+  cart: PowerUp[];
 }
+
+export const price = (cart: PowerUp[]) => cart.reduce((sum, item) => sum + POWER_UPS[item].price, 0);
 
 /** Bridge between the Phaser scene and React: React hears only about visible changes. */
 export function createSession(options: { seed?: number; duration?: number }) {
   const listeners = new Set<() => void>();
   let progress = loadProgress();
-  const newGame = (level: number) => createGame(options.seed ?? Math.floor(Math.random() * 2 ** 31), options.duration, level);
-  let game: Game = newGame(Math.min(progress.unlocked, LEVELS.length - 1));
+  let cart: PowerUp[] = [];
+  const newGame = () =>
+    createGame(options.seed ?? Math.floor(Math.random() * 2 ** 31), options.duration, progress.level, progress.bank - price(cart), cart);
+  let game: Game = newGame();
   let saved = false;
   let loop = createLoop(game);
   // Nothing moves until Play is pressed.
@@ -42,8 +49,9 @@ export function createSession(options: { seed?: number; duration?: number }) {
     level: game.level,
     quota: game.quota,
     streak: game.streak,
-    unlocked: progress.unlocked,
-    best: progress.best[game.level] ?? 0,
+    bank: progress.bank,
+    best: progress.best,
+    cart,
   });
   let hud = read();
   const publish = () => {
@@ -51,6 +59,15 @@ export function createSession(options: { seed?: number; duration?: number }) {
     if ((Object.keys(next) as (keyof Hud)[]).every((key) => next[key] === hud[key])) return;
     hud = next;
     listeners.forEach((listener) => listener());
+  };
+  /** Shows the shop for the level to be played next. */
+  const menu = () => {
+    cart = [];
+    game = newGame();
+    loop = createLoop(game);
+    loop.paused = true;
+    started = false;
+    publish();
   };
 
   return {
@@ -63,22 +80,29 @@ export function createSession(options: { seed?: number; duration?: number }) {
     get active() {
       return !loop.paused && game.status === 'playing';
     },
-    /** Starts a fresh round of a level that is unlocked. */
-    play(level: number) {
-      if (level > progress.unlocked || level >= LEVELS.length) return;
-      game = newGame(level);
+    /** Starts the next level with whatever is in the cart. */
+    play() {
+      game = newGame();
       loop = createLoop(game);
       saved = false;
       started = true;
       publish();
     },
-    /** Back to the level list. */
-    menu() {
-      game = newGame(game.level);
+    menu,
+    newRun() {
+      progress = newRun(progress);
+      menu();
+    },
+    /** P2: adds or removes a power-up the score can cover. */
+    toggle(item: PowerUp) {
+      if (started) return;
+      const next = cart.includes(item) ? cart.filter((i) => i !== item) : [...cart, item];
+      if (price(next) > progress.bank) return;
+      cart = next;
+      // The water behind the shop shows the level as it will be played.
+      game = newGame();
       loop = createLoop(game);
       loop.paused = true;
-      started = false;
-      saved = false;
       publish();
     },
     subscribe(listener: () => void) {
@@ -90,7 +114,7 @@ export function createSession(options: { seed?: number; duration?: number }) {
       loop.advance(ms);
       if (game.status !== 'playing' && !saved) {
         saved = true;
-        progress = saveResult(progress, game.level, game.score, game.status === 'cleared');
+        progress = saveResult(progress, game.score, game.status === 'cleared');
       }
       publish();
     },

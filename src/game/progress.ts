@@ -1,34 +1,45 @@
 import { LEVELS } from './rules/levels';
 
 export interface Progress {
-  unlocked: number;
-  best: number[];
+  /** The level to play next. */
+  level: number;
+  /** Score held on arriving at that level's shop. */
+  bank: number;
+  /** Highest total any run has reached. */
+  best: number;
 }
 
-const KEY = 'finfinity.progress';
+const KEY = 'finfinity.run';
+const fresh = (best = 0): Progress => ({ level: 0, bank: 0, best });
 
 export function loadProgress(): Progress {
   try {
     const data = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (Number.isInteger(data?.unlocked) && Array.isArray(data.best)) {
-      return { unlocked: Math.max(0, Math.min(data.unlocked, LEVELS.length - 1)), best: data.best };
+    if ([data?.level, data?.bank, data?.best].every((n) => Number.isInteger(n) && n >= 0) && data.level < LEVELS.length) {
+      return { level: data.level, bank: data.bank, best: data.best };
     }
   } catch {
     // Blocked or damaged storage starts over instead of crashing.
   }
-  return { unlocked: 0, best: [] };
+  return fresh();
 }
 
-/** R4: a clear unlocks the next level; the best score is kept either way. */
-export function saveResult(progress: Progress, level: number, score: number, cleared: boolean): Progress {
-  const best = [...progress.best];
-  best[level] = Math.max(best[level] ?? 0, score);
-  const unlocked = cleared ? Math.max(progress.unlocked, Math.min(level + 1, LEVELS.length - 1)) : progress.unlocked;
-  const next = { unlocked, best };
+function save(progress: Progress): Progress {
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(KEY, JSON.stringify(progress));
   } catch {
     // Progress then lasts for this visit only.
   }
-  return next;
+  return progress;
 }
+
+/** G1, G3: a clear carries the score on; a failure leaves the bank as it was. */
+export function saveResult(progress: Progress, score: number, cleared: boolean): Progress {
+  const best = Math.max(progress.best, score);
+  if (!cleared) return save({ ...progress, best });
+  // The last level ends the run.
+  if (progress.level === LEVELS.length - 1) return save(fresh(best));
+  return save({ level: progress.level + 1, bank: score, best });
+}
+
+export const newRun = (progress: Progress) => save(fresh(progress.best));

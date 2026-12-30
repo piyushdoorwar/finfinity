@@ -4,6 +4,8 @@ const state = (page: Page) => page.evaluate(() => (window as any).__finfinity.sn
 const open = async (page: Page, query = 'seed=1', play = true) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // The opening has its own test.
+  await page.addInitScript(() => sessionStorage.setItem('finfinity.intro', 'yes'));
   await page.goto(`/?${query}`);
   await expect(page.locator('.stage[data-ready]')).toBeVisible();
   if (play) await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -84,7 +86,7 @@ test('C3 a hidden tab pauses and stays paused', async ({ page }) => {
 
 test('C5 the HUD shows score, quota and time', async ({ page }) => {
   await open(page);
-  await expect(page.getByTestId('score')).toHaveText('0 / 350');
+  await expect(page.getByTestId('score')).toHaveText('0 / 400');
   await expect(page.getByTestId('time')).toHaveText(/^(60|59)s$/);
 });
 
@@ -95,7 +97,8 @@ test('C6 the end screen reports the round and restarts it', async ({ page }) => 
   await expect(dialog).toContainText('Out of time');
   await expect(dialog).toContainText('Casts1');
   await expect(dialog).toContainText(/Hit rate(0|100)%/);
-  await page.getByRole('button', { name: 'Play again' }).click();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(dialog).toBeHidden();
   expect((await state(page)).casts).toBe(0);
 });
@@ -105,13 +108,47 @@ test('the page does not scroll', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
 });
 
-test('R4 a locked level cannot be chosen until the one before is cleared', async ({ page }) => {
-  await open(page, 'seed=1', false);
-  await expect(page.getByRole('button', { name: /Level 2.*locked/ })).toBeDisabled();
-  await page.evaluate(() => localStorage.setItem('finfinity.progress', '{"unlocked":2,"best":[500]}'));
+const saved = (page: Page, run: object) =>
+  page.addInitScript((value) => localStorage.setItem('finfinity.run', value), JSON.stringify(run));
+
+test('P1 the shop takes the price from the carried score', async ({ page }) => {
+  await saved(page, { level: 1, bank: 450, best: 450 });
+  const errors = await open(page, 'seed=1', false);
+  await expect(page.getByRole('dialog')).toContainText('Carp');
+  await page.getByRole('button', { name: /Big hook/ }).click();
+  await expect(page.getByTestId('score')).toHaveText('150 / 1100');
+  await expect(page.getByRole('button', { name: /Twin spinner/ })).toBeDisabled();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  expect(await state(page)).toMatchObject({ level: 1, score: 150, powerUps: ['bighook'] });
+  expect(errors).toEqual([]);
+});
+
+test('G3 a failed level gives the score and the purchases back', async ({ page }) => {
+  await saved(page, { level: 2, bank: 1200, best: 1200 });
+  await open(page, 'seed=1&duration=1', false);
+  await page.getByRole('button', { name: /Twin spinner/ }).click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('score')).toHaveText('1200 / 1900');
+});
+
+test('G1 a cleared level leads to the next with the score kept, and New game starts over', async ({ page }) => {
+  await saved(page, { level: 1, bank: 1300, best: 1300 });
+  await open(page, 'seed=1&duration=1');
+  await page.getByRole('button', { name: 'Next level' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Pearl');
+  await expect(page.getByTestId('score')).toHaveText('1300 / 1900');
+  await page.getByRole('button', { name: 'New game' }).click();
+  await expect(page.getByTestId('score')).toHaveText('0 / 400');
+});
+
+test('W1 the opening plays once and can be skipped', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Skip the opening/ }).click();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: 'Level 3: Hidden Pearl' }).click();
-  await expect(page.getByTestId('score')).toHaveText('0 / 950');
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Skip the opening/ })).toHaveCount(0);
 });
 
 test('V9 the clock waits for Play', async ({ page }) => {
@@ -171,7 +208,7 @@ test('a full round of aimed casts scores and ends without errors', async ({ page
     });
     await page.waitForTimeout(300);
   }
-  await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 15_000 });
   expect((await state(page)).score).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });

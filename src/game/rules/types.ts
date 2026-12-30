@@ -1,6 +1,8 @@
-export type FishKind = 'small' | 'reef' | 'large' | 'pearl' | 'boot';
+export type FishKind = 'small' | 'reef' | 'large' | 'angel' | 'pearl' | 'boot';
 export type Status = 'playing' | 'cleared' | 'failed';
 export type Phase = 'ready' | 'casting' | 'returning' | 'tangled';
+
+export type PowerUp = 'twin' | 'bighook' | 'time' | 'slow';
 
 export interface Fish {
   id: number;
@@ -16,12 +18,16 @@ export interface Line {
   phase: Phase;
   x: number;
   y: number;
-  caught: Fish | null;
+  /** What each hook holds: one slot, or two with the twin spinner. */
+  caught: (Fish | null)[];
+  /** How far out the first catch was made; 0 until then. */
+  struck: number;
 }
 
 export interface Game {
   status: Status;
   level: number;
+  powerUps: PowerUp[];
   quota: number;
   tick: number;
   durationTicks: number;

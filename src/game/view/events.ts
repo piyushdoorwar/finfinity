@@ -4,7 +4,8 @@ import type { FishKind, Game, Phase, Status } from '../rules/types';
 export type GameEvent =
   | { type: 'cast' | 'hit' | 'miss' | 'quota' | 'end' }
   | { type: 'splash'; x: number }
-  | { type: 'landed'; kind: FishKind; value: number; streak: number };
+  | { type: 'landed'; fish: Caught[]; value: number; streak: number };
+type Caught = { id: number; kind: FishKind };
 
 export interface Seen {
   phase: Phase;
@@ -14,7 +15,7 @@ export interface Seen {
   status: Status;
   x: number;
   y: number;
-  caught: FishKind | null;
+  caught: Caught[];
 }
 
 export const watch = (game: Game): Seen => ({
@@ -25,7 +26,7 @@ export const watch = (game: Game): Seen => ({
   status: game.status,
   x: game.line.x,
   y: game.line.y,
-  caught: game.line.caught?.kind ?? null,
+  caught: game.line.caught.flatMap((f) => (f ? [{ id: f.id, kind: f.kind }] : [])),
 });
 
 /** Works out what just happened by comparing states. It only reads the game. */
@@ -37,10 +38,10 @@ export function detect(seen: Seen, game: Game): { events: GameEvent[]; seen: See
     events.push({ type: 'splash', x: now.y < WATER_Y ? seen.x : now.x });
   }
   if (now.hits > seen.hits) events.push({ type: 'hit' });
-  if (seen.phase === 'casting' && now.phase === 'returning' && !now.caught) events.push({ type: 'miss' });
+  if (seen.phase === 'casting' && now.phase === 'returning' && !now.caught.length) events.push({ type: 'miss' });
   // A boot lands too, and pays nothing.
-  if (seen.phase === 'returning' && now.phase === 'ready' && seen.caught) {
-    events.push({ type: 'landed', kind: seen.caught, value: now.score - seen.score, streak: game.streak });
+  if (seen.phase === 'returning' && now.phase === 'ready' && seen.caught.length) {
+    events.push({ type: 'landed', fish: seen.caught, value: now.score - seen.score, streak: game.streak });
   }
   if (seen.score < game.quota && now.score >= game.quota) events.push({ type: 'quota' });
   if (seen.status === 'playing' && now.status !== 'playing') events.push({ type: 'end' });

@@ -1,14 +1,25 @@
 import { describe, expect, it } from 'vitest';
+import { POWER_UPS } from '../../src/game/rules/config';
 import { LEVELS } from '../../src/game/rules/levels';
-import { careful, careless, clearRate } from './players';
+import type { PowerUp } from '../../src/game/rules/types';
+import { careful, careless, casual, earnings, runs } from './players';
 
 describe('balance', () => {
   it('B1 rarely lets careless casting win', () => {
-    expect(clearRate(0, careless).rate).toBeLessThan(0.2);
-    for (const level of [2, 3, 4]) expect(clearRate(level, careless).rate).toBeLessThan(0.05);
+    const passed = runs(careless);
+    expect(passed[0]).toBeLessThan(0.2);
+    expect(passed[2]).toBeLessThan(0.02);
   });
 
-  it('B2 lets a careful player clear every level', () => {
-    LEVELS.forEach((_, level) => expect(clearRate(level, careful).rate, `level ${level + 1}`).toBeGreaterThan(0.8));
+  it('B2 lets a careful player finish a run without buying anything', () => {
+    expect(runs(careful).at(-1)).toBeGreaterThan(0.8);
+  });
+
+  it('B3 makes every power-up worth its price to someone still learning', () => {
+    for (const item of Object.keys(POWER_UPS) as PowerUp[]) {
+      const gain = LEVELS.slice(1).map((_, i) => earnings(i + 1, casual, [item], 100) - earnings(i + 1, casual, [], 100));
+      const average = gain.reduce((a, b) => a + b, 0) / gain.length;
+      expect(average, item).toBeGreaterThan(POWER_UPS[item].price);
+    }
   });
 });

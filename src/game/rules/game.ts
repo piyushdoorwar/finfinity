@@ -1,6 +1,23 @@
-import { DURATION, FISH, LINE, ORIGIN, SPAWN_BAND, STEP, STREAK, TANGLE_SECONDS, WATER_Y, WORLD } from './config';
+import { BIG_HOOK_REACH, DURATION, EXTRA_SECONDS, FISH, LINE, ORIGIN, SPAWN_BAND, SLOW_WATER, STEP, STREAK, TANGLE_SECONDS, TWIN, WATER_Y, WORLD } from './config';
 import { LEVELS } from './levels';
-import type { Fish, FishKind, Game } from './types';
+import type { Fish, FishKind, Game, Line, PowerUp } from './types';
+
+/** An empty line at the boat, with a slot for each hook. */
+const idle = (phase: Line['phase'], powerUps: PowerUp[]): Line => ({
+  phase,
+  ...ORIGIN,
+  struck: 0,
+  caught: powerUps.includes('twin') ? [null, null] : [null],
+});
+
+/** Where the hooks are: the end of the line, or two points circling it. */
+export function hookPoints(game: Game, x = game.line.x, y = game.line.y, tick = game.tick) {
+  if (game.line.caught.length === 1) return [{ x, y }];
+  const angle = tick * STEP * TWIN.spin;
+  const dx = Math.cos(angle) * TWIN.radius;
+  const dy = Math.sin(angle) * TWIN.radius;
+  return [{ x: x + dx, y: y + dy }, { x: x - dx, y: y - dy }];
+}
 
 /** Seeded generator (mulberry32) whose state lives in the game, so runs replay exactly. */
 function random(game: Game): number {
@@ -20,25 +37,27 @@ function spawn(game: Game, kind: FishKind, fromSide: boolean): Fish {
   let x = fromSide ? (direction > 0 ? radius : radius + span) : radius + random(game) * span;
   // Pearls rest where a cast can reach them.
   if (kind === 'pearl') x = 180 + random(game) * 440;
-  return { id: game.nextId++, kind, x, y, homeY: y, vx: direction * speed * LEVELS[game.level].speed };
+  const pace = LEVELS[game.level].speed * (game.powerUps.includes('slow') ? SLOW_WATER : 1);
+  return { id: game.nextId++, kind, x, y, homeY: y, vx: direction * speed * pace };
 }
 
-export function createGame(seed: number, duration = DURATION, level = 0): Game {
-  const durationTicks = Math.round(duration / STEP);
+export function createGame(seed: number, duration = DURATION, level = 0, score = 0, powerUps: PowerUp[] = []): Game {
+  const durationTicks = Math.round((duration + (powerUps.includes('time') ? EXTRA_SECONDS : 0)) / STEP);
   const game: Game = {
     status: 'playing',
     level,
+    powerUps,
     quota: LEVELS[level].quota,
     tick: 0,
     durationTicks,
     timeLeft: durationTicks * STEP,
-    score: 0,
+    score,
     casts: 0,
     hits: 0,
     streak: 0,
     tangle: 0,
     aim: Math.PI / 2,
-    line: { phase: 'ready', ...ORIGIN, caught: null },
+    line: idle('ready', powerUps),
     fish: [],
     seed,
     nextId: 1,
@@ -67,20 +86,20 @@ export function nudgeAim(game: Game, delta: number): void {
 
 export function cast(game: Game): boolean {
   if (game.status !== 'playing' || game.line.phase !== 'ready') return false;
-  game.line = { phase: 'casting', ...ORIGIN, caught: null };
+  game.line = idle('casting', game.powerUps);
   game.casts++;
   return true;
 }
 
 /** Distance along the segment a→b at which it first enters the circle, or null. */
-function entry(ax: number, ay: number, bx: number, by: number, fish: Fish): number | null {
+function entry(ax: number, ay: number, bx: number, by: number, fish: Fish, reach: number): number | null {
   const length = Math.hypot(bx - ax, by - ay);
   if (length === 0) return null;
   const ux = (bx - ax) / length;
   const uy = (by - ay) / length;
   const along = (fish.x - ax) * ux + (fish.y - ay) * uy;
   const offSq = (fish.x - ax) ** 2 + (fish.y - ay) ** 2 - along ** 2;
-  const radius = FISH[fish.kind].radius;
+  const radius = FISH[fish.kind].radius + reach;
   if (offSq > radius ** 2) return null;
   const half = Math.sqrt(radius ** 2 - offSq);
   if (along + half < 0 || along - half > length) return null;
@@ -116,30 +135,43 @@ function extend(game: Game): void {
   const x = ORIGIN.x + dx * next;
   const y = ORIGIN.y + dy * next;
 
-  let first: { fish: Fish; at: number } | null = null;
-  for (const fish of game.fish) {
-    if (y < WATER_Y) break;
-    const at = entry(line.x, line.y, x, y, fish);
-    if (at !== null && (!first || at < first.at)) first = { fish, at };
-  }
-
-  if (first) {
-    line.x = ORIGIN.x + dx * (out + first.at);
-    line.y = ORIGIN.y + dy * (out + first.at);
-    line.caught = first.fish;
-    line.phase = 'returning';
+  const reach = game.powerUps.includes('bighook') ? BIG_HOOK_REACH : 0;
+  const before = hookPoints(game, line.x, line.y, game.tick - 1);
+  const after = hookPoints(game, x, y);
+  for (let hook = 0; hook < line.caught.length; hook++) {
+    if (line.caught[hook]) continue;
+    const from = before[hook];
+    const to = after[hook];
+    if (to.y < WATER_Y) continue;
+    let first: { fish: Fish; at: number } | null = null;
+    for (const fish of game.fish) {
+      const at = entry(from.x, from.y, to.x, to.y, fish, reach);
+      if (at !== null && (!first || at < first.at)) first = { fish, at };
+    }
+    if (!first) continue;
+    line.caught[hook] = first.fish;
     game.fish = game.fish.filter((f) => f !== first.fish);
     game.hits++;
-    return;
+    line.struck ||= out + first.at;
+    // A single hook stops where it struck.
+    if (line.caught.length === 1) {
+      line.x = ORIGIN.x + dx * (out + first.at);
+      line.y = ORIGIN.y + dy * (out + first.at);
+      line.phase = 'returning';
+      return;
+    }
   }
   line.x = x;
   line.y = y;
-  if (next >= limit) line.phase = 'returning';
+  // The second hook gets a short stretch more, then the line comes in.
+  const spent = line.struck > 0 && next >= line.struck + TWIN.follow;
+  if (next >= limit || spent || line.caught.every(Boolean)) line.phase = 'returning';
 }
 
 function retrieve(game: Game): void {
   const { line } = game;
-  const speed = line.caught ? FISH[line.caught.kind].returnSpeed : LINE.emptyReturnSpeed;
+  const held = line.caught.filter((f): f is Fish => f !== null);
+  const speed = held.length ? Math.min(...held.map((f) => FISH[f.kind].returnSpeed)) : LINE.emptyReturnSpeed;
   const dx = ORIGIN.x - line.x;
   const dy = ORIGIN.y - line.y;
   const left = Math.hypot(dx, dy);
@@ -149,20 +181,21 @@ function retrieve(game: Game): void {
     line.y += (dy / left) * travel;
     return;
   }
-  if (!line.caught) {
+  if (!held.length) {
     game.streak = 0;
     game.tangle = Math.round(TANGLE_SECONDS / STEP);
-    game.line = { phase: 'tangled', ...ORIGIN, caught: null };
+    game.line = idle('tangled', game.powerUps);
     return;
   }
-  const { kind } = line.caught;
-  if (kind === 'boot') game.streak = 0;
-  else {
-    game.score += payout(kind, game.streak);
-    game.streak++;
+  for (const { kind } of held) {
+    if (kind === 'boot') game.streak = 0;
+    else {
+      game.score += payout(kind, game.streak);
+      game.streak++;
+    }
+    game.fish.push(spawn(game, kind, true));
   }
-  game.fish.push(spawn(game, kind, true));
-  game.line = { phase: 'ready', ...ORIGIN, caught: null };
+  game.line = idle('ready', game.powerUps);
 }
 
 export function step(game: Game): void {

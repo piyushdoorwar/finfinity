@@ -1,10 +1,12 @@
 import * as Phaser from 'phaser';
 import { FISH, ORIGIN, WATER_Y, WORLD } from '../rules/config';
 import { guideEnd } from '../rules/guide';
+import { hookPoints } from '../rules/game';
 import type { Fish, Game } from '../rules/types';
 import { bindInput } from '../input';
 import type { Session } from '../session';
-import { BOAT, createArt, RES, type Swimmer } from '../view/art';
+import { createArt, RES, speciesOf, STRIPS, textureOf } from '../view/art';
+import { BOAT, HOOK, paintAnemone, WEEDS, type Weed } from '../view/scenery';
 import type { Audio } from '../view/audio';
 import { detect, watch, type GameEvent, type Seen } from '../view/events';
 import { FishSprite } from '../view/fish';
@@ -44,6 +46,11 @@ class ExpeditionScene extends Phaser.Scene {
   private dip = spring(90, 7);
   private bend = spring(160, 9);
   private windUp = 0;
+  private hooks: Phaser.GameObjects.Image[] = [];
+  private weeds: { strips: Phaser.GameObjects.Image[]; x: number; phase: number }[] = [];
+  private turtle!: Phaser.GameObjects.Image;
+  private anemones!: Phaser.Textures.CanvasTexture;
+  private redraw = 0;
   private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(private session: Session, private stage: HTMLElement, private audio: Audio) {
@@ -59,6 +66,8 @@ class ExpeditionScene extends Phaser.Scene {
     this.boat = this.add.image(ORIGIN.x - 6, WATER_Y, 'boat').setOrigin(0.5, BOAT.waterline / BOAT.height).setScale(1 / RES).setDepth(5);
     this.fisher = this.add.image(ORIGIN.x - 28, WATER_Y, 'fisher').setOrigin(0.5, 1).setScale(1 / RES).setDepth(4);
     this.rig = this.add.graphics().setDepth(6);
+    this.hooks = [0, 1].map(() => this.add.image(0, 0, 'hook').setOrigin(0.4, HOOK.bendY / HOOK.height).setScale(1 / RES).setDepth(6.5));
+    this.plant();
     this.front = this.add.graphics().setDepth(7);
     for (let i = 0; i < 26; i++) {
       this.bubbles.push({
@@ -71,6 +80,48 @@ class ExpeditionScene extends Phaser.Scene {
     this.controls = bindInput(this.stage, this.game.canvas, this.session);
     this.events.once('destroy', () => this.controls.destroy());
     this.stage.dataset.ready = 'true';
+  }
+
+  /** Scenery that moves. It sits behind the fish and cannot be caught. */
+  private plant() {
+    this.turtle = this.add.image(-120, 250, 'turtle').setScale(1 / RES).setAlpha(0.55).setTint(0x8fd0d8).setDepth(1.2);
+    const beds: [Weed, number, number][] = [
+      ['kelp', 14, 1], ['eelgrass', 112, 0.9], ['branching', 168, 0.8], ['eelgrass', 300, 0.55], ['branching', 352, 0.6],
+      ['eelgrass', 468, 0.7], ['branching', 588, 0.75], ['eelgrass', 700, 0.95], ['kelp', 790, 0.85],
+    ];
+    beds.forEach(([weed, x, scale], n) => {
+      const { height } = WEEDS[weed];
+      const strips = Array.from({ length: STRIPS }, (_, i) => {
+        const y = WORLD.height - 6 - height * scale * (1 - i / STRIPS);
+        return this.add.image(x, y, weed, i).setOrigin(0.5, 0).setScale(scale / RES).setDepth(1.5);
+      });
+      this.weeds.push({ strips, x, phase: n * 1.3 });
+    });
+    this.anemones = this.textures.createCanvas('anemones', WORLD.width * RES, 100 * RES)!;
+    this.add.image(0, WORLD.height - 100, 'anemones').setOrigin(0).setScale(1 / RES).setDepth(1.6);
+  }
+
+  private drawScenery(seconds: number) {
+    const t = this.calm ? this.time_ * 0.25 : this.time_;
+    for (const weed of this.weeds) {
+      weed.strips.forEach((strip, i) => {
+        const up = 1 - i / STRIPS;
+        strip.x = weed.x + Math.sin(t * 1.1 + weed.phase + up * 2.4) * 11 * up * up;
+      });
+    }
+    // It crosses now and then, left to right.
+    const x = ((t * 17 + 260) % (WORLD.width + 640)) - 120;
+    this.turtle.setPosition(x, 250 + Math.sin(t * 0.5) * 26).setRotation(Math.sin(t * 1.6) * 0.07);
+    // Twenty redraws a second are plenty for drifting arms.
+    this.redraw -= seconds;
+    if (this.redraw > 0 && t > 0) return;
+    this.redraw = 0.05;
+    const c = this.anemones.context;
+    c.setTransform(RES, 0, 0, RES, 0, 0);
+    c.clearRect(0, 0, WORLD.width, 100);
+    paintAnemone(c, 92, 90, 44, t);
+    paintAnemone(c, 668, 88, 34, t + 2);
+    this.anemones.refresh();
   }
 
   update() {
@@ -92,6 +143,7 @@ class ExpeditionScene extends Phaser.Scene {
     this.cheer = Math.max(0, this.cheer - seconds);
     this.tweens.timeScale = seconds ? 1 : 0;
     this.drawWater(seconds);
+    this.drawScenery(seconds);
     this.drawFish(game, seconds);
     this.drawRig(game, seconds);
     this.drawParticles(seconds);
@@ -124,9 +176,9 @@ class ExpeditionScene extends Phaser.Scene {
     if (event.type === 'hit') this.dip.kick(46);
     if (event.type === 'miss' && game.line.y > WATER_Y) this.popup(x, Math.min(y, WORLD.height - 30), 'Miss', 20, '#cfe9f5');
     if (event.type === 'landed') {
-      this.dip.kick(event.kind === 'large' ? 75 : 40);
-      this.toCrate(event.kind);
-      if (event.kind === 'boot') this.popup(ORIGIN.x + 56, ORIGIN.y - 24, 'Just a boot', 24, '#d9c79a');
+      this.dip.kick(event.fish.some((f) => f.kind === 'large') ? 75 : 40);
+      event.fish.forEach((fish, i) => this.time.delayedCall(i * 140, () => this.toCrate(fish)));
+      if (event.value === 0) this.popup(ORIGIN.x + 56, ORIGIN.y - 24, 'Just a boot', 24, '#d9c79a');
       else {
         this.cheer = 0.8;
         this.burst(ORIGIN.x, ORIGIN.y, event.value > 80 ? 26 : 14, 0xffd84d, 150);
@@ -141,8 +193,8 @@ class ExpeditionScene extends Phaser.Scene {
   }
 
   /** The catch arcs from the rod into the crate, then squashes as it lands. */
-  private toCrate(kind: Fish['kind']) {
-    const image = this.add.image(ORIGIN.x, ORIGIN.y - 12, kind).setScale(0.8 / RES).setDepth(8);
+  private toCrate(fish: { id: number; kind: Fish['kind'] }) {
+    const image = this.add.image(ORIGIN.x, ORIGIN.y - 12, textureOf(fish)).setScale(0.8 / RES).setDepth(8);
     const from = { x: image.x, y: image.y };
     const to = { x: ORIGIN.x - 52, y: WATER_Y - 18 };
     this.tweens.addCounter({
@@ -220,21 +272,6 @@ class ExpeditionScene extends Phaser.Scene {
       g.lineStyle(1.5, 0xe8fffb, 0.12 + 0.1 * Math.sin(t * 2 + i * 1.3));
       g.lineBetween(x - 9, WATER_Y + 10 + (i % 4) * 9, x + 9, WATER_Y + 12 + (i % 4) * 9);
     }
-    // Weeds.
-    const weeds = [[18, 120], [34, 82], [62, 58], [140, 40], [262, 66], [276, 44], [566, 74], [584, 50], [690, 96], [742, 140], [760, 92], [786, 120]];
-    weeds.forEach(([baseX, height], i) => {
-      let px = baseX;
-      let py = WORLD.height - 10;
-      for (let part = 1; part <= 8; part++) {
-        const k = part / 8;
-        const x = baseX + Math.sin(t * 1.1 + i + k * 2.4) * 13 * k;
-        const y = WORLD.height - 10 - height * k;
-        g.lineStyle(7 * (1 - k) + 1.5, i % 2 ? 0x2f9e6a : 0x1f7a58, 0.95).lineBetween(px, py, x, y);
-        if (part % 2 === 0 && part < 8) g.fillStyle(0x3fb67a, 0.8).fillEllipse(x + (part % 4 ? 6 : -6), y, 11, 4);
-        px = x;
-        py = y;
-      }
-    });
     // Bubbles and specks.
     for (const b of this.bubbles) {
       b.y -= b.speed * seconds;
@@ -265,19 +302,19 @@ class ExpeditionScene extends Phaser.Scene {
     const show = (fish: Fish, x: number, y: number, hooked: boolean) => {
       alive.add(fish.id);
       if (fish.kind === 'pearl' || fish.kind === 'boot') return this.drawThing(fish, x, y, hooked);
-      const kind: Swimmer = fish.kind;
       const heading = fish.vx < 0 ? -1 : 1;
       let sprite = this.fish.get(fish.id);
-      if (!sprite) this.fish.set(fish.id, (sprite = new FishSprite(this, kind, heading)));
+      if (!sprite) this.fish.set(fish.id, (sprite = new FishSprite(this, speciesOf(fish)!, heading)));
       // A nearby hook makes a fish beat its tail harder. It does not change its path.
       const near = line.phase === 'casting' ? Math.max(0, 1 - Math.hypot(line.x - x, line.y - y) / 130) : 0;
       // Nose follows the climb or dive.
-      const tilt = FISH[kind].dip ? Math.cos(game.tick / 60 * 1.7 + fish.id * 2) * 0.28 : 0;
+      const tilt = FISH[fish.kind].dip ? Math.cos(game.tick / 60 * 1.7 + fish.id * 2) * 0.28 : 0;
       sprite.update(seconds, x, y, heading, Math.abs(fish.vx), hooked, this.calm, near * 2, tilt);
     };
     for (const fish of game.fish) show(fish, fish.x, fish.y, false);
     // The hook is in the mouth, so the body hangs below it.
-    if (line.caught) show(line.caught, line.x, line.y + FISH[line.caught.kind].radius, true);
+    const points = hookPoints(game);
+    line.caught.forEach((fish, i) => fish && show(fish, points[i].x, points[i].y + FISH[fish.kind].radius, true));
     for (const [id, sprite] of this.fish) {
       if (!alive.has(id)) {
         sprite.destroy();
@@ -320,7 +357,8 @@ class ExpeditionScene extends Phaser.Scene {
     this.fisher.setPosition(ORIGIN.x - 28, seat).setRotation(roll);
 
     // The rod tip is the line's start in the rules; the bend only nudges what is drawn.
-    const load = line.phase === 'returning' && line.caught ? (line.caught.kind === 'large' ? 1 : 0.5) : 0;
+    const holding = line.caught.some(Boolean);
+    const load = holding ? (line.caught.some((f) => f?.kind === 'large') ? 1 : 0.5) : 0;
     // A wind-up: the rod draws back before it whips forward.
     const draw = this.windUp / 0.16;
     const bend = this.bend.step(load, seconds);
@@ -334,17 +372,21 @@ class ExpeditionScene extends Phaser.Scene {
     g.fillStyle(0x30363d).fillCircle(hand.x + 5, hand.y - 2, 3);
 
     const end: Point = line.phase === 'ready' ? { x: tip.x, y: WATER_Y - 6 + Math.sin(this.time_ * 3) * 1.5 } : { x: line.x, y: line.y };
-    const sag = line.phase === 'casting' ? 14 : line.phase === 'returning' && !line.caught ? 5 : 0;
+    const sag = line.phase === 'casting' ? 14 : line.phase === 'returning' && !holding ? 5 : 0;
     g.lineStyle(1.4, 0xf5fbff, 0.95).strokePoints(lineCurve(tip, end, sag, 16).map((p) => new Phaser.Math.Vector2(p.x, p.y)));
-    if (!line.caught) {
-      g.lineStyle(2.2, 0xdfe6ea);
-      g.beginPath();
-      g.moveTo(end.x, end.y - 4);
-      g.lineTo(end.x, end.y + 3);
-      g.arc(end.x - 4, end.y + 3, 4, 0, Math.PI * 1.1);
-      g.strokePath();
-      g.fillStyle(0xff5a4a).fillCircle(end.x, end.y - 5, 3);
-    }
+    // The hooks: at the boat when idle, else where the rules say they are.
+    const twin = line.caught.length === 2;
+    const points = line.phase === 'ready' || line.phase === 'tangled'
+      ? (twin ? [{ x: end.x - 9, y: end.y + 8 }, { x: end.x + 9, y: end.y + 8 }] : [end])
+      : hookPoints(game);
+    this.hooks.forEach((hook, i) => {
+      const point = points[i];
+      hook.setVisible(point !== undefined && !line.caught[i]);
+      if (!point) return;
+      hook.setPosition(point.x, point.y).setFlipX(i === 1);
+      if (twin) g.lineStyle(1.6, 0xcfd8de, 0.95).lineBetween(end.x, end.y, point.x, point.y - (HOOK.bendY - 4));
+    });
+    if (twin) g.fillStyle(0xffc94a).fillCircle(end.x, end.y, 3.5);
 
     const f = this.front.clear();
     if (line.phase === 'tangled') {

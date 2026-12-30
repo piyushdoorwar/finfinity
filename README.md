@@ -1,6 +1,7 @@
 # Finfinity
 
-A browser fishing game. Aim ahead of the fish, cast, and reach the quota in 60 seconds.
+A browser fishing game. Aim ahead of the fish and cast. Ten levels of 60 seconds each: your score carries
+from one to the next, and a shop between them trades points for power-ups.
 
 Play: <https://finfinity.piyushdoorwar.com>
 

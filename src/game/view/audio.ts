@@ -69,7 +69,7 @@ export function createAudio() {
       else if (event.type === 'hit') tone(220, 110, 0.14, 0.2, 'square');
       else if (event.type === 'miss') tone(200, 150, 0.12, 0.05);
       else if (event.type === 'landed') {
-        if (event.kind === 'boot') tone(180, 80, 0.3, 0.15, 'sawtooth');
+        if (event.fish[0]?.kind === 'boot') tone(180, 80, 0.3, 0.15, 'sawtooth');
         else {
           // Each catch in a row rings a step higher.
           const up = 2 ** (Math.min(event.streak - 1, 6) / 12);
