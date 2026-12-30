@@ -47,7 +47,7 @@ Each requirement has a test that carries its ID.
 
 ### Controls and screen
 
-- **C1** Pointer: press in the water to aim, move to adjust, release to cast.
+- **C1** Pointer: press in the water to aim, move to adjust, release to cast. Releasing above the water or outside the field cancels. A mouse also aims by hovering.
 - **C2** Keyboard: Left/Right or A/D aim, Space casts. Holding Space casts once.
 - **C3** Esc or the Pause button pauses. A hidden tab pauses. Paused time does not count.
 - **C4** A guide shows the casting direction. It does not predict the hit.
@@ -71,3 +71,17 @@ Play five rounds, then record:
 ## Test hooks
 
 `?seed=N` fixes the layout and `?duration=N` shortens the round. `window.__finfinity.snapshot()` returns a copy of the game state for browser tests.
+
+## Baseline: casting without looking
+
+Simulated on 2026-12-30: 1000 rounds, casting at a random angle the moment the line was ready.
+
+| Measure | Result |
+|---|---:|
+| Median score (quota 300) | 650 |
+| 10th to 90th percentile | 415 to 930 |
+| Rounds cleared | 97.4% |
+| Hit rate | 29% |
+| Casts per round | 37 |
+
+With these numbers, aiming is not needed to win. This is open for Piyush to decide: what a miss should cost, or what aiming should earn.

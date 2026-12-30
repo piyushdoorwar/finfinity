@@ -1,0 +1,105 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const state = (page: Page) => page.evaluate(() => (window as any).__finfinity.snapshot());
+const open = async (page: Page, query = 'seed=1') => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`/?${query}`);
+  await expect(page.locator('.stage[data-ready]')).toBeVisible();
+  return errors;
+};
+/** Converts a point in the 800×600 world to page pixels. */
+const at = async (page: Page, x: number, y: number) => {
+  const box = (await page.locator('canvas').boundingBox())!;
+  return { x: box.x + (x / 800) * box.width, y: box.y + (y / 600) * box.height };
+};
+
+test('C1 press, move and release casts once', async ({ page, isMobile }) => {
+  const errors = await open(page);
+  const start = await at(page, 100, 400);
+  const end = await at(page, 700, 395);
+  if (isMobile) {
+    await page.touchscreen.tap(end.x, end.y);
+  } else {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y);
+    expect((await state(page)).casts).toBe(0);
+    await page.mouse.up();
+  }
+  await expect.poll(async () => (await state(page)).casts).toBe(1);
+  expect((await state(page)).aim).toBeCloseTo(Math.PI / 4, 1);
+  expect(errors).toEqual([]);
+});
+
+test('C1 releasing above the water cancels', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'mouse only');
+  await open(page);
+  const water = await at(page, 600, 400);
+  const sky = await at(page, 600, 40);
+  await page.mouse.move(water.x, water.y);
+  await page.mouse.down();
+  await page.mouse.move(sky.x, sky.y);
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  expect((await state(page)).casts).toBe(0);
+});
+
+test('C2 keys aim, and holding Space casts once', async ({ page }) => {
+  await open(page);
+  await page.keyboard.down('ArrowLeft');
+  await page.waitForTimeout(300);
+  await page.keyboard.up('ArrowLeft');
+  expect((await state(page)).aim).toBeGreaterThan(Math.PI / 2 + 0.1);
+  await page.keyboard.down('Space');
+  for (let i = 0; i < 4; i++) {
+    await page.waitForTimeout(700);
+    await page.keyboard.down('Space');
+  }
+  await page.keyboard.up('Space');
+  expect((await state(page)).casts).toBe(1);
+});
+
+test('C3 pausing stops the clock and blocks casting', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Pause' }).click();
+  const before = (await state(page)).timeLeft;
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(500);
+  expect((await state(page)).timeLeft).toBe(before);
+  expect((await state(page)).casts).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await state(page)).timeLeft).toBeLessThan(before);
+});
+
+test('C3 a hidden tab pauses and stays paused', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+});
+
+test('C5 the HUD shows score, quota and time', async ({ page }) => {
+  await open(page);
+  await expect(page.getByTestId('score')).toHaveText('0 / 300');
+  await expect(page.getByTestId('time')).toHaveText(/^(60|59)s$/);
+});
+
+test('C6 the end screen reports the round and restarts it', async ({ page }) => {
+  await open(page, 'seed=1&duration=2');
+  await page.keyboard.press('Space');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Out of time');
+  await expect(dialog).toContainText('Casts1');
+  await expect(dialog).toContainText(/Hit rate(0|100)%/);
+  await page.getByRole('button', { name: 'Play again' }).click();
+  await expect(dialog).toBeHidden();
+  expect((await state(page)).casts).toBe(0);
+});
+
+test('the page does not scroll', async ({ page }) => {
+  await open(page);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
+});

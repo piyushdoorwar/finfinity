@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import { FISH, LINE, ORIGIN, QUOTA, STEP, WATER_Y, WORLD } from '../../src/game/rules/config';
+import { aimAt, cast, createGame, nudgeAim, step } from '../../src/game/rules/game';
+import type { Fish, FishKind, Game } from '../../src/game/rules/types';
+
+const fish = (kind: FishKind, x: number, y: number, vx = 0): Fish => ({ id: 900, kind, x, y, vx });
+const withFish = (...list: Fish[]): Game => ({ ...createGame(1), fish: list });
+const run = (game: Game, seconds: number) => {
+  for (let i = 0; i < Math.round(seconds / STEP); i++) step(game);
+};
+const runUntilReady = (game: Game) => {
+  for (let i = 0; i < 2000 && game.line.phase !== 'ready'; i++) step(game);
+  expect(game.line.phase).toBe('ready');
+};
+const castAt = (game: Game, x: number, y: number) => {
+  expect(aimAt(game, x, y)).toBe(true);
+  expect(cast(game)).toBe(true);
+};
+const stepsToReturn = (game: Game) => {
+  let steps = 0;
+  while (game.line.phase !== 'returning') step(game);
+  while (game.line.phase === 'returning') { step(game); steps++; }
+  return steps;
+};
+
+describe('fish', () => {
+  it('F1 defines a small and a large kind', () => {
+    expect(FISH.small).toEqual({ value: 25, radius: 14, speed: 70, weight: 1, returnSpeed: 300, count: 5 });
+    expect(FISH.large).toEqual({ value: 95, radius: 28, speed: 45, weight: 3, returnSpeed: 150, count: 3 });
+  });
+
+  it('F2 keeps fish in the water and turns them at the edges', () => {
+    const game = withFish(fish('small', WORLD.width - 20, 300, 70));
+    run(game, 1);
+    expect(game.fish[0].vx).toBeLessThan(0);
+    const seeded = createGame(7);
+    for (let i = 0; i < 1200; i++) {
+      step(seeded);
+      for (const f of seeded.fish) {
+        const r = FISH[f.kind].radius;
+        expect(f.x).toBeGreaterThanOrEqual(r);
+        expect(f.x).toBeLessThanOrEqual(WORLD.width - r);
+        expect(f.y - r).toBeGreaterThan(WATER_Y);
+        expect(f.y + r).toBeLessThan(WORLD.height);
+      }
+    }
+  });
+
+  it('F3 starts with 5 small and 3 large, and replaces a landed fish from a side', () => {
+    const start = createGame(3);
+    expect(start.fish.filter((f) => f.kind === 'small')).toHaveLength(5);
+    expect(start.fish.filter((f) => f.kind === 'large')).toHaveLength(3);
+    expect(createGame(3).fish).toEqual(start.fish);
+
+    const game = withFish(fish('small', 400, 300));
+    castAt(game, 400, 500);
+    runUntilReady(game);
+    expect(game.fish).toHaveLength(1);
+    const next = game.fish[0];
+    expect(next.kind).toBe('small');
+    expect([FISH.small.radius, WORLD.width - FISH.small.radius]).toContain(next.x);
+    expect(Math.sign(next.vx)).toBe(next.x < WORLD.width / 2 ? 1 : -1);
+  });
+});
+
+describe('line', () => {
+  it('L1 goes ready, casting, returning, ready, with one line', () => {
+    const game = withFish();
+    expect(game.line.phase).toBe('ready');
+    castAt(game, 400, 500);
+    expect(game.line.phase).toBe('casting');
+    expect(cast(game)).toBe(false);
+    while (game.line.phase === 'casting') step(game);
+    expect(game.line.phase).toBe('returning');
+    expect(cast(game)).toBe(false);
+    runUntilReady(game);
+    expect(game.casts).toBe(1);
+  });
+
+  it('L2 aims only below the boat and clamps flat angles', () => {
+    const game = withFish();
+    expect(aimAt(game, 500, ORIGIN.y - 1)).toBe(false);
+    expect(aimAt(game, 800, ORIGIN.y + 1)).toBe(true);
+    expect(game.aim).toBeCloseTo(LINE.minAngle);
+    expect(aimAt(game, 0, ORIGIN.y + 1)).toBe(true);
+    expect(game.aim).toBeCloseTo(Math.PI - LINE.minAngle);
+    nudgeAim(game, 10);
+    expect(game.aim).toBeCloseTo(Math.PI - LINE.minAngle);
+    nudgeAim(game, -10);
+    expect(game.aim).toBeCloseTo(LINE.minAngle);
+  });
+
+  it('L3 moves the hook in a straight line at 600 units a second', () => {
+    const game = withFish();
+    castAt(game, 600, 295);
+    run(game, 0.5);
+    const dx = game.line.x - ORIGIN.x;
+    const dy = game.line.y - ORIGIN.y;
+    expect(Math.hypot(dx, dy)).toBeCloseTo(300);
+    expect(Math.atan2(dy, dx)).toBeCloseTo(Math.PI / 4);
+  });
+
+  it('L4 catches the first fish touched and never tunnels', () => {
+    const near = { ...fish('small', 400, 250), id: 1 };
+    const far = { ...fish('large', 400, 400), id: 2 };
+    const game = withFish(far, near);
+    castAt(game, 400, 500);
+    while (game.line.phase === 'casting') step(game);
+    expect(game.line.caught?.id).toBe(1);
+    expect(game.hits).toBe(1);
+
+    // A grazing contact that falls between two step positions.
+    const graze = withFish(fish('small', 400 + 13.9, ORIGIN.y + 205));
+    castAt(graze, 400, 500);
+    while (graze.line.phase === 'casting') step(graze);
+    expect(graze.line.caught).not.toBeNull();
+  });
+
+  it('L5 returns empty at full length or on leaving the water', () => {
+    const long = withFish();
+    castAt(long, 700, 395);
+    let longest = 0;
+    while (long.line.phase === 'casting') {
+      step(long);
+      longest = Math.max(longest, Math.hypot(long.line.x - ORIGIN.x, long.line.y - ORIGIN.y));
+    }
+    expect(longest).toBeCloseTo(LINE.reach);
+
+    const deep = withFish();
+    castAt(deep, 400, 500);
+    while (deep.line.phase === 'casting') step(deep);
+    expect(deep.line.y).toBeCloseTo(WORLD.height);
+    expect(deep.line.caught).toBeNull();
+  });
+
+  it('L6 returns faster when empty than with a small fish, and slowest with a large one', () => {
+    const at = (list: Fish[]) => {
+      const game = withFish(...list);
+      castAt(game, 400, 500);
+      return stepsToReturn(game);
+    };
+    const empty = at([]);
+    const small = at([fish('small', 400, 300)]);
+    const large = at([fish('large', 400, 300)]);
+    expect(empty).toBeLessThan(small);
+    expect(small).toBeLessThan(large);
+    // Contact is about 191 units out for a small fish and 177 for a large one.
+    expect(small * STEP).toBeCloseTo(191 / 300, 1);
+    expect(large * STEP).toBeCloseTo(177 / 150, 1);
+  });
+});
+
+describe('score and timer', () => {
+  it('S1 scores once, and only when the catch reaches the boat', () => {
+    const game = withFish(fish('large', 400, 300));
+    castAt(game, 400, 500);
+    while (game.line.phase !== 'returning') step(game);
+    expect(game.score).toBe(0);
+    runUntilReady(game);
+    run(game, 2);
+    expect(game.score).toBe(95);
+  });
+
+  it('S2 lasts 60 seconds with a quota of 300', () => {
+    const game = createGame(1);
+    expect(game.timeLeft).toBe(60);
+    expect(QUOTA).toBe(300);
+    run(game, 59.9);
+    expect(game.status).toBe('playing');
+    run(game, 0.1);
+    expect(game.status).toBe('failed');
+    expect(game.timeLeft).toBe(0);
+  });
+
+  it('S3 clears at quota, and ignores a fish still on the line', () => {
+    const cleared = createGame(1, 1);
+    cleared.score = QUOTA;
+    run(cleared, 1);
+    expect(cleared.status).toBe('cleared');
+
+    const late = { ...createGame(1, 1), fish: [fish('large', 400, 500)] };
+    castAt(late, 400, 550);
+    run(late, 1.2);
+    expect(late.line.caught).not.toBeNull();
+    expect(late.score).toBe(0);
+    expect(late.status).toBe('failed');
+    expect(cast(late)).toBe(false);
+  });
+
+  it('S4 records casts and hits', () => {
+    const game = withFish(fish('small', 400, 300));
+    castAt(game, 400, 500);
+    runUntilReady(game);
+    game.fish = [];
+    castAt(game, 400, 500);
+    runUntilReady(game);
+    expect([game.casts, game.hits]).toEqual([2, 1]);
+  });
+});
