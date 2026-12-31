@@ -11,6 +11,7 @@ export interface Hud {
   seconds: number;
   casts: number;
   hits: number;
+  misses: number;
   status: Status;
   paused: boolean;
   started: boolean;
@@ -47,6 +48,7 @@ export function createSession(options: { seed?: number; duration?: number }) {
     seconds: Math.ceil(game.timeLeft - 1e-9),
     casts: game.casts,
     hits: game.hits,
+    misses: game.misses,
     status: game.status,
     paused: started && loop.paused,
     started,

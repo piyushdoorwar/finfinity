@@ -1,4 +1,4 @@
-import { BIG_HOOK_REACH, CURRENT, DURATION, EXTRA_SECONDS, FISH, INK, JELLY, LAYOUTS, LINE, OCTOPUS, ORIGIN, PEARL_SECONDS, SPAWN_BAND, SLOW_WATER, STEP, STREAK, TANGLE_SECONDS, TWIN, WATER_Y, type Layout } from './config';
+import { BIG_HOOK_REACH, CURRENT, DURATION, EXTRA_SECONDS, FISH, INK, JELLY, LAYOUTS, LINE, MISS_SECONDS, OCTOPUS, ORIGIN, PEARL_SECONDS, SPAWN_BAND, SLOW_WATER, STEP, STREAK, TWIN, WATER_Y, type Layout } from './config';
 import { LEVELS } from './levels';
 import type { Fish, FishKind, Game, Line, PowerUp } from './types';
 
@@ -72,6 +72,7 @@ export function createGame(seed: number, duration = DURATION, level = 0, score =
     casts: 0,
     hits: 0,
     streak: 0,
+    misses: 0,
     tangle: 0,
     aim: Math.PI / 2,
     line: idle('ready', { width: size.width, powerUps }),
@@ -291,12 +292,7 @@ function retrieve(game: Game): void {
   }
   const sting = game.stung;
   game.stung = false;
-  if (!held.length) {
-    game.streak = 0;
-    game.tangle = Math.round((sting ? JELLY.stun : TANGLE_SECONDS) / STEP);
-    game.line = idle('tangled', game);
-    return;
-  }
+  if (!held.length) game.streak = 0;
   for (const { kind } of held) {
     if (kind === 'boot') game.streak = 0;
     else {
@@ -309,6 +305,13 @@ function retrieve(game: Game): void {
   }
   game.line = idle(sting ? 'tangled' : 'ready', game);
   if (sting) game.tangle = Math.round(JELLY.stun / STEP);
+}
+
+/** X1: a cast that turns back with nothing on it costs time, not a wait. */
+function chargeMiss(game: Game): void {
+  game.misses++;
+  game.durationTicks -= Math.round(MISS_SECONDS / STEP);
+  game.timeLeft = Math.max(0, (game.durationTicks - game.tick) * STEP);
 }
 
 export function step(game: Game): void {
@@ -330,7 +333,10 @@ export function step(game: Game): void {
     game.pearlsDue.shift();
     game.fish.push(spawn(game, 'pearl', false));
   }
-  if (game.line.phase === 'casting') extend(game);
-  else if (game.line.phase === 'returning') retrieve(game);
-  else if (game.line.phase === 'tangled' && --game.tangle <= 0) game.line.phase = 'ready';
+  const { phase } = game.line;
+  if (phase === 'casting') {
+    extend(game);
+    if (game.line.phase !== 'casting' && !game.stung && !game.line.caught.some(Boolean)) chargeMiss(game);
+  } else if (phase === 'returning') retrieve(game);
+  else if (phase === 'tangled' && --game.tangle <= 0) game.line.phase = 'ready';
 }

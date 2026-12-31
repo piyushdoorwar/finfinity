@@ -77,7 +77,7 @@ describe('events', () => {
   });
 
   it('V6 reports a miss, the quota and the end of the round', () => {
-    const game = { ...createGame(1, 3), fish: [] };
+    const game = { ...createGame(1, 5), fish: [] };
     const start = watch(game);
     aimAt(game, 400, 500);
     cast(game);

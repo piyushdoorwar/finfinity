@@ -1,4 +1,4 @@
-export type FishKind = 'small' | 'reef' | 'large' | 'angel' | 'pearl' | 'boot';
+export type FishKind = 'small' | 'reef' | 'large' | 'angel' | 'pearl' | 'turtle' | 'boot';
 export type Status = 'playing' | 'cleared' | 'failed';
 export type Phase = 'ready' | 'casting' | 'returning' | 'tangled';
 
@@ -80,7 +80,9 @@ export interface Game {
   hits: number;
   /** Catches landed in a row. */
   streak: number;
-  /** Ticks left before a tangled line can be cast again. */
+  /** Casts that caught nothing; each took time off the clock. */
+  misses: number;
+  /** Ticks left before a stung line can be cast again. */
   tangle: number;
   /** Radians from the positive x axis; y points down. */
   aim: number;

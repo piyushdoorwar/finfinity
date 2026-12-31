@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { CURRENT, FISH, INK, TWIN, WATER_Y } from '../rules/config';
+import { CURRENT, FISH, INK, MISS_SECONDS, TWIN, WATER_Y } from '../rules/config';
 import { guideEnd } from '../rules/guide';
 import { drift, hookPoints, originOf } from '../rules/game';
 import type { Fish, Game } from '../rules/types';
@@ -68,7 +68,6 @@ class ExpeditionScene extends Phaser.Scene {
   private windUp = 0;
   private hooks: Phaser.GameObjects.Image[] = [];
   private weeds: { strips: Phaser.GameObjects.Image[]; x: number; phase: number }[] = [];
-  private turtle!: Phaser.GameObjects.Image;
   private anemones: Phaser.GameObjects.Image[] = [];
   private shadows!: Phaser.GameObjects.Graphics;
   private plane!: Phaser.GameObjects.Graphics;
@@ -143,7 +142,6 @@ class ExpeditionScene extends Phaser.Scene {
 
   /** Scenery that moves. It sits behind the fish and cannot be caught. */
   private plant() {
-    this.turtle = this.add.image(-120, 250, 'turtle0').setScale(1 / RES).setAlpha(0.8).setTint(0x9fd4dc).setDepth(1.2);
     // [plant, place, size, how far back on the bed]
     const beds: [Weed, number, number, number][] = [
       ['eelgrass', 468, 0.5, 42], ['eelgrass', 300, 0.55, 36], ['branching', 588, 0.6, 32], ['branching', 352, 0.6, 24], ['branching', 168, 0.8, 18],
@@ -202,10 +200,6 @@ class ExpeditionScene extends Phaser.Scene {
         g.fillTriangle(x - way * 7, y, x - way * 14, y - 4, x - way * 14, y + 4);
       }
     }
-    // It crosses now and then, left to right.
-    const x = ((t * 17 + 700) % (this.lake.width + 2 * BLEED.x)) - BLEED.x;
-    this.turtle.setPosition(x, 250 + Math.sin(t * 0.5) * 26).setRotation(Math.sin(t * 1.6) * 0.07);
-    this.turtle.setTexture(frameOf(this, 'turtle', t));
     this.anemones.forEach((image, i) => image.setTexture(frameOf(this, 'anemone', t + i * 2)));
     if (this.calm) return;
     // Far things move against the aim a little, near things with it.
@@ -350,9 +344,9 @@ class ExpeditionScene extends Phaser.Scene {
       this.popup(x, Math.max(WATER_Y + 60, y - 40), 'Stung!', 30, '#ffb8ee');
     }
     if (event.type === 'ink') this.popup(x, Math.max(WATER_Y + 60, y - 40), 'Inked!', 30, '#d9c4ff');
-    if (event.type === 'miss' && game.line.y > WATER_Y) this.popup(x, Math.min(y, this.lake.height - 30), 'Miss', 20, '#cfe9f5');
+    if (event.type === 'miss' && game.line.y > WATER_Y) this.popup(x, Math.min(y, this.lake.height - 30), `Miss −${MISS_SECONDS}s`, 24, '#ffb3a3');
     if (event.type === 'landed') {
-      this.dip.kick(event.fish.some((f) => f.kind === 'large') ? 75 : 40);
+      this.dip.kick(event.fish.some((f) => f.kind === 'turtle') ? 100 : event.fish.some((f) => f.kind === 'large') ? 75 : 40);
       event.fish.forEach((fish, i) => this.time.delayedCall(i * 140, () => this.toCrate(fish)));
       if (event.value === 0) this.popup(this.origin.x + 56, this.origin.y - 24, 'Just a boot', 24, '#d9c79a');
       else {
@@ -495,6 +489,7 @@ class ExpeditionScene extends Phaser.Scene {
       alive.add(fish.id);
       if (fish.kind === 'pearl' || fish.kind === 'boot') return this.drawThing(fish, x, y, hooked);
       const heading = side ?? (fish.vx < 0 ? -1 : 1);
+      if (fish.kind === 'turtle') return this.drawTurtle(fish, x, y, heading, hooked);
       let sprite = this.fish.get(fish.id);
       if (!sprite) this.fish.set(fish.id, (sprite = new FishSprite(this, speciesOf(fish)!, heading)));
       // A nearby hook makes a fish beat its tail harder. It does not change its path.
@@ -524,6 +519,21 @@ class ExpeditionScene extends Phaser.Scene {
         this.things.delete(id);
       }
     }
+  }
+
+  /** Y1: paddles along level; hooked, it hangs by the mouth and paddles harder. */
+  private drawTurtle(fish: Fish, x: number, y: number, heading: 1 | -1, hooked: boolean) {
+    let image = this.things.get(fish.id);
+    if (!image) this.things.set(fish.id, (image = this.add.image(x, y, 'turtle0').setScale(1 / RES).setDepth(2.5)));
+    const t = this.calm ? this.time_ * 0.5 : this.time_;
+    const lean = hooked ? -1.25 + (this.calm ? 0 : Math.sin(t * 5) * 0.12) : Math.sin(t * 1.6 + fish.id) * 0.07;
+    image
+      .setTexture(frameOf(this, 'turtle', t * (hooked ? 2.5 : 1) + fish.id))
+      .setPosition(x, y + (hooked ? 12 : 0))
+      .setFlipX(heading < 0)
+      .setRotation(lean * heading)
+      .setTint(this.deepTint(y));
+    this.shadow(x, y, FISH.turtle.radius * 1.7);
   }
 
   private drawThing(fish: Fish, x: number, y: number, hooked: boolean) {
@@ -559,7 +569,7 @@ class ExpeditionScene extends Phaser.Scene {
 
     // The rod tip is the line's start in the rules; the bend only nudges what is drawn.
     const holding = line.caught.some(Boolean);
-    const load = holding ? (line.caught.some((f) => f?.kind === 'large') ? 1 : 0.5) : 0;
+    const load = holding ? (line.caught.some((f) => f?.kind === 'turtle') ? 1.5 : line.caught.some((f) => f?.kind === 'large') ? 1 : 0.5) : 0;
     // A wind-up: the rod draws back before it whips forward.
     const draw = this.windUp / 0.16;
     const bend = this.bend.step(load, seconds);
@@ -602,11 +612,11 @@ class ExpeditionScene extends Phaser.Scene {
 
     const f = this.front.clear();
     if (line.phase === 'tangled') {
-      // A spinning knot shows the wait.
+      // X3: a spinning knot shows the wait after a sting.
       const spin = this.time_ * 9;
       for (let i = 0; i < 8; i++) {
         const a = spin + (i / 8) * Math.PI * 2;
-        f.fillStyle(game.tangle > 72 || this.stunned > 0 ? 0xff9be6 : 0xff8a73, i / 8).fillCircle(this.origin.x + Math.cos(a) * 14, WATER_Y + 26 + Math.sin(a) * 14, 3);
+        f.fillStyle(0xff9be6, i / 8).fillCircle(this.origin.x + Math.cos(a) * 14, WATER_Y + 26 + Math.sin(a) * 14, 3);
       }
     }
     // Bubbles trail a flying hook.

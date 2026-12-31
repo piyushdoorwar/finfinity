@@ -18,7 +18,7 @@ export const speciesOf = (fish: { id: number; kind: FishKind }) => {
   const list = SWIMMERS[fish.kind as Fish['kind']];
   return list?.[fish.id % list.length];
 };
-export const textureOf = (fish: { id: number; kind: FishKind }) => speciesOf(fish) ?? fish.kind;
+export const textureOf = (fish: { id: number; kind: FishKind }) => speciesOf(fish) ?? (fish.kind === 'turtle' ? 'turtle0' : fish.kind);
 
 /** The texture for a moment of a loop, or the first frame while the rest are still being made. */
 export function frameOf(scene: Phaser.Scene, name: LoopName, time: number) {

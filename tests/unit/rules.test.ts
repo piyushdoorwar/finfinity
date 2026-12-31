@@ -202,15 +202,29 @@ describe('score and timer', () => {
 });
 
 describe('rules that reward aim', () => {
-  it('R1 makes a miss wait before the next cast', () => {
+  it('X1 takes 2 seconds for a miss, once, and lets the next cast go at once', () => {
     const game = withFish();
     castAt(game, 400, 500);
-    while (game.line.phase !== 'tangled') step(game);
-    expect(cast(game)).toBe(false);
-    run(game, 1.1);
-    expect(game.line.phase).toBe('tangled');
-    run(game, 0.15);
+    while (game.line.phase === 'casting') step(game);
+    expect(game.misses).toBe(1);
+    expect(game.timeLeft).toBeCloseTo(60 - game.tick * STEP - 2);
+    while (game.line.phase === 'returning') step(game);
+    expect(game.timeLeft).toBeCloseTo(60 - game.tick * STEP - 2);
     expect(cast(game)).toBe(true);
+  });
+
+  it('X1 takes nothing for a catch', () => {
+    const game = withFish(fish('small', 400, 300));
+    castAt(game, 400, 500);
+    runUntilReady(game);
+    expect([game.misses, game.durationTicks]).toEqual([0, 3600]);
+  });
+
+  it('X1 ends the round when a miss uses up the clock', () => {
+    const game: Game = { ...createGame(1, 2), fish: [] };
+    castAt(game, 400, 500);
+    run(game, 1);
+    expect([game.status, game.timeLeft]).toEqual(['failed', 0]);
   });
 
   it('R2 pays more for catches in a row, and resets on a miss or junk', () => {
@@ -300,6 +314,22 @@ describe('power-ups', () => {
   });
 });
 
+describe('turtle', () => {
+  it('Y1 swims from level 3, pays 60 and keeps the streak', () => {
+    const count = (level: number) => createGame(1, 60, level).fish.filter((f) => f.kind === 'turtle').length;
+    expect(LEVELS.map((_, level) => count(level))).toEqual([0, 0, 1, 1, 1, 1, 1, 1, 1, 1]);
+    const game = withFish(fish('turtle', 400, 300));
+    castAt(game, 400, 500);
+    runUntilReady(game);
+    expect([game.score, game.streak]).toEqual([60, 1]);
+  });
+
+  it('Y2 reels in slower than anything else', () => {
+    const { turtle, ...others } = FISH;
+    expect(turtle.returnSpeed).toBeLessThanOrEqual(Math.min(...Object.values(others).map((f) => f.returnSpeed)) / 2);
+  });
+});
+
 describe('octopus', () => {
   const lake = (): Game => ({ ...createGame(1, 60, 4), fish: [], nextOctopus: 0 });
   const octopus = { x: 400, y: 300, homeY: 300, vx: 0 };
@@ -316,7 +346,7 @@ describe('octopus', () => {
     const game = { ...lake(), octopus: { ...octopus } };
     castAt(game, 400, 500);
     while (game.line.phase === 'casting') step(game);
-    expect([game.ink.length, game.octopus, game.line.caught[0]]).toEqual([1, null, null]);
+    expect([game.ink.length, game.octopus, game.line.caught[0], game.misses]).toEqual([1, null, null, 1]);
     runUntilReady(game);
     expect(game.score).toBe(0);
   });
@@ -330,7 +360,7 @@ describe('octopus', () => {
       return game.score;
     };
     expect(attempt()).toBe(0);
-    run(game, 8);
+    run(game, 9);
     expect(game.ink).toHaveLength(0);
     expect(attempt()).toBe(25);
   });
@@ -374,7 +404,7 @@ describe('jellyfish and current', () => {
     castAt(game, 400, 500);
     step(game);
     while (game.line.phase !== 'tangled') step(game);
-    expect(game.stings).toBe(1);
+    expect([game.stings, game.misses]).toEqual([1, 0]);
     run(game, 2.8);
     expect(cast(game)).toBe(false);
     run(game, 0.4);

@@ -161,6 +161,19 @@ test('W1 the opening plays once and can be skipped', async ({ page }) => {
   await expect(page.getByRole('button', { name: /Skip the opening/ })).toHaveCount(0);
 });
 
+test('X1 a miss shows −2s by the clock and the line is ready as soon as it is back', async ({ page, isMobile }) => {
+  await open(page);
+  await expect(page.getByTestId('lost')).toHaveCount(0);
+  // The shallowest cast passes above every fish.
+  const side = await at(page, 10, 112);
+  if (isMobile) await page.touchscreen.tap(side.x, side.y);
+  else await page.mouse.click(side.x, side.y);
+  await expect(page.getByTestId('lost')).toHaveText('−2s');
+  const game = await state(page);
+  expect([game.misses, game.durationTicks]).toEqual([1, 58 * 60]);
+  await expect.poll(async () => (await state(page)).line.phase, { intervals: [50] }).toBe('ready');
+});
+
 test('V9 the clock waits for Play', async ({ page }) => {
   const errors = await open(page, 'seed=1', false);
   await expect(page.getByRole('dialog')).toContainText('Finfinity');

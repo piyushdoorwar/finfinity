@@ -7,7 +7,8 @@ export const ORIGIN = { x: 400, y: 95 };
 export const STEP = 1 / 60;
 export const DURATION = 60;
 export const LINE = { castSpeed: 600, emptyReturnSpeed: 800, reach: 560, minAngle: (10 * Math.PI) / 180 };
-export const TANGLE_SECONDS = 1.2;
+/** X1: what a cast that catches nothing takes off the clock. */
+export const MISS_SECONDS = 2;
 /** How long the bed stays empty after a pearl is landed. */
 export const PEARL_SECONDS = 6;
 export const STREAK = { bonus: 0.25, max: 2 };
@@ -15,7 +16,7 @@ export const POWER_UPS = {
   twin: { name: 'Twin spinner', price: 250, text: 'Two circling hooks' },
   bighook: { name: 'Big hook', price: 300, text: 'Catches from further off' },
   time: { name: 'Extra time', price: 200, text: '15 more seconds' },
-  slow: { name: 'Slow water', price: 130, text: 'Fish swim slower' },
+  slow: { name: 'Slow water', price: 100, text: 'Fish swim slower' },
 };
 export const TWIN = { radius: 20, spin: 4.5, follow: 90, reach: 8, apart: 26 };
 export const BIG_HOOK_REACH = 9;
@@ -35,5 +36,6 @@ export const FISH = {
   large: { value: 95, radius: 28, speed: 45, weight: 3, returnSpeed: 150, dip: 0 },
   angel: { value: 70, radius: 22, speed: 80, weight: 2, returnSpeed: 210, dip: 14 },
   pearl: { value: 150, radius: 13, speed: 0, weight: 2, returnSpeed: 220, dip: 0 },
+  turtle: { value: 60, radius: 30, speed: 30, weight: 5, returnSpeed: 75, dip: 0 },
   boot: { value: 0, radius: 19, speed: 16, weight: 3, returnSpeed: 170, dip: 0 },
 };

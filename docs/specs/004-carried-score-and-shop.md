@@ -21,7 +21,7 @@ This replaces spec 003's level table, R4 and B2.
 | Twin spinner | 250 | Two hooks circle each other, and both can catch |
 | Big hook | 300 | Contact reaches 9 units further |
 | Extra time | 200 | 15 more seconds |
-| Slow water | 130 | Everything swims 35% slower |
+| Slow water | 100 | Everything swims 35% slower |
 
 - **P3** With the twin spinner the line flies on a short way after the first catch, so the other hook can take one too. It reels in at the slower catch's speed. Catches count in the order made.
 

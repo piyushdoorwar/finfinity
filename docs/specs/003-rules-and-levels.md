@@ -5,7 +5,7 @@ and gives a reason to keep playing. It replaces spec 001's F3 counts and S2 quot
 
 ## Rules
 
-- **R1** A cast that catches nothing tangles the line: after it returns, there is a 1.2 s wait before the next cast.
+- **R1** (Replaced by spec 009, X1.) A cast that catches nothing tangles the line: after it returns, there is a 1.2 s wait before the next cast.
 - **R2** Streak: each catch landed in a row adds 25% to the next one's value, up to double. A miss or junk resets it. Values round to whole coins.
 - **R3** Three more things to hit: a reef fish (45, faster, rises and dips), a pearl (150, small, rests deep, does not move) and an old boot (worth 0, slow to reel in).
 

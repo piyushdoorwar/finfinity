@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
-import { POWER_UPS } from '../game/rules/config';
+import { MISS_SECONDS, POWER_UPS } from '../game/rules/config';
 import { LEVELS } from '../game/rules/levels';
 import type { PowerUp } from '../game/rules/types';
 import { price, type Session } from '../game/session';
@@ -57,6 +57,7 @@ export function App({ session, audio }: { session: Session; audio: Audio }) {
         </div>
         <div className={`chip time${playing && hud.seconds <= 10 ? ' urgent' : ''}`}>
           <strong data-testid="time" aria-label={`${hud.seconds} seconds left`}>{hud.seconds}</strong>
+          {playing && hud.misses > 0 && <span className="lost" key={hud.misses} data-testid="lost">−{MISS_SECONDS}s</span>}
         </div>
         <button
           className="round sound"
