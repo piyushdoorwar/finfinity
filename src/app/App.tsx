@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
-import { MISS_SECONDS, POWER_UPS } from '../game/rules/config';
+import { MISS_SECONDS } from '../game/rules/config';
 import { LEVELS } from '../game/rules/levels';
-import type { PowerUp } from '../game/rules/types';
-import { price, type Session } from '../game/session';
+import type { Session } from '../game/session';
 import type { Audio } from '../game/view/audio';
 import { Intro, introDue } from './Intro';
 import { Picture } from './Picture';
+import { Shop } from './Shop';
 
 export function App({ session, audio }: { session: Session; audio: Audio }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -100,26 +100,7 @@ export function App({ session, audio }: { session: Session; audio: Audio }) {
                 </li>
               ))}
             </ul>
-            {hud.level > 0 && (
-              <fieldset className="shop">
-                <legend className="lab">Shop · for this level only</legend>
-                {(Object.keys(POWER_UPS) as PowerUp[]).map((item) => {
-                  const on = hud.cart.includes(item);
-                  return (
-                    <button
-                      key={item}
-                      aria-pressed={on}
-                      disabled={!on && price([...hud.cart, item]) > hud.bank}
-                      onClick={act(() => session.toggle(item))}
-                    >
-                      <strong>{POWER_UPS[item].name}</strong>
-                      <small>{POWER_UPS[item].text}</small>
-                      <span>−{POWER_UPS[item].price}</span>
-                    </button>
-                  );
-                })}
-              </fieldset>
-            )}
+            {hud.level > 0 && <Shop hud={hud} onToggle={(item) => act(() => session.toggle(item))} />}
             <div className="foot">
               <p className="goal">
                 {hud.level === 0 ? <span>Reach <strong>{hud.quota}</strong> points.</span> : <><span>You have <strong>{hud.score}</strong></span><span>{short ? <>Target <strong>{hud.quota}</strong></> : 'Target already met'}</span></>}

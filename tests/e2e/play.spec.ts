@@ -133,6 +133,21 @@ test('P1 the shop takes the price from the carried score', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('R3 the cart counts what is in it and what it costs', async ({ page }) => {
+  await saved(page, { level: 2, bank: 1700, best: 1700 });
+  await open(page, 'seed=1', false);
+  const cart = page.getByTestId('cart');
+  await expect(cart).toHaveText('Empty');
+  await page.getByRole('button', { name: /Big hook/ }).click();
+  await page.getByRole('button', { name: /Slow water/ }).click();
+  await expect(cart).toHaveText('2−400');
+  await expect(page.getByRole('button', { name: /Slow water/ })).toContainText('In cart');
+  await page.getByRole('button', { name: /Big hook/ }).click();
+  await expect(cart).toHaveText('1−100');
+  // R4: nothing is hidden below the fold.
+  expect(await page.evaluate(() => { const s = document.querySelector('.sheet')!; return s.scrollHeight - s.clientHeight; })).toBe(0);
+});
+
 test('G3 a failed level gives the score and the purchases back', async ({ page }) => {
   await saved(page, { level: 2, bank: 1200, best: 1200 });
   await open(page, 'seed=1&duration=1', false);

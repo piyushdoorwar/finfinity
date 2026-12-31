@@ -35,8 +35,8 @@ progress::-webkit-progress-bar { background: #ffffff26; }
 progress::-webkit-progress-value { background: var(--sun); transition: width 0.35s ease; }
 progress::-moz-progress-bar { background: var(--sun); }
 
-/* K3: at the side of a wide window. */
-.sheet { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 62%); overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) 24px; background: var(--deep); animation: from-side 0.4s cubic-bezier(0.2, 0.9, 0.3, 1); }
+/* K3: at the side of a wide window. A hair short of solid: behind a solid panel that scrolls, Chrome can skip drawing the lake. */
+.sheet { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 62%); overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) 24px; background: #06202ffe; animation: from-side 0.4s cubic-bezier(0.2, 0.9, 0.3, 1); }
 .lab { color: var(--soft); font-size: 14px; font-weight: 600; }
 .sheet h1 { font-size: clamp(32px, 6vh, 52px); line-height: 1; font-weight: 800; font-stretch: 115%; }
 .news { list-style: none; padding: 0; display: grid; gap: 8px; }
@@ -45,15 +45,27 @@ progress::-moz-progress-bar { background: var(--sun); }
 .news li:nth-child(3) { animation-delay: 0.24s; }
 .news canvas { width: 60px; height: 40px; flex: none; }
 .news strong { display: block; color: var(--sun); font-size: 18px; }
-.shop { border: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.shop legend { margin-bottom: 6px; }
-.shop button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 8px 12px; min-height: 44px; border: 1.5px solid var(--line); border-radius: 12px; line-height: 1.2; }
-.shop strong { font-size: 17px; font-weight: 700; }
-.shop small { font-size: 13px; opacity: 0.7; }
-.shop span { color: var(--sun); font-weight: 700; }
-.shop button[aria-pressed='true'] { background: var(--paper); border-color: var(--paper); color: var(--deep); }
-.shop button[aria-pressed='true'] span { color: var(--deep); }
-.shop button:disabled { opacity: 0.4; }
+/* Spec 010: a stall with a striped awning. */
+.shop { position: relative; flex: none; padding: 26px 10px 10px; border-radius: 14px; background: #0d3246; }
+.awning { position: absolute; top: 0; left: -6px; right: -6px; height: 20px; border-radius: 6px 6px 0 0; background: linear-gradient(90deg, var(--coral) 50%, var(--paper) 0) 0 0 / 44px 100% round; mask: linear-gradient(#000 0 0) top / 100% 10px no-repeat, radial-gradient(circle at 25% 0, #000 10.5px, #0000 11px) 0 9px / 44px 11px round no-repeat, radial-gradient(circle at 75% 0, #000 10.5px, #0000 11px) 0 9px / 44px 11px round no-repeat; }
+.shop header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.shop h2 { font-size: 19px; line-height: 1.1; font-weight: 800; }
+.shop h2 small { color: var(--soft); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.cart { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 14px; color: var(--soft); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cart svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.cart.full { background: var(--sun); color: var(--deep); }
+.cart b { display: grid; place-items: center; min-width: 18px; height: 18px; border-radius: 9px; background: var(--deep); color: var(--sun); font-size: 13px; animation: pop 0.3s ease-out; }
+.goods { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.goods button { display: grid; grid-template-columns: 1fr auto; align-items: center; justify-items: start; text-align: left; padding: 6px 10px 8px; min-height: 44px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--deep); line-height: 1.2; }
+.goods canvas { width: 56px; height: 38px; }
+.goods strong, .goods small { grid-column: 1 / -1; }
+.goods strong { font-size: 17px; font-weight: 700; }
+.goods small { font-size: 13px; color: var(--soft); }
+.tag { align-self: start; padding: 2px 9px; border-radius: 10px; background: var(--sun); color: var(--deep); font-size: 15px; font-weight: 800; white-space: nowrap; }
+.goods button[aria-pressed='true'] { background: var(--paper); border-color: var(--paper); color: var(--deep); }
+.goods button[aria-pressed='true'] small { color: #2c6077; }
+.goods button[aria-pressed='true'] .tag { background: #1d7f62; color: var(--paper); }
+.goods button:disabled { opacity: 0.45; }
 .foot { margin-top: auto; display: grid; gap: 10px; }
 .goal { display: flex; justify-content: space-between; gap: 12px; border-top: 1.5px solid var(--line); padding-top: 10px; }
 .go { min-height: 56px; width: 100%; border-radius: 12px; background: var(--sun); color: var(--deep); font-size: 24px; font-weight: 800; flex: none; }
@@ -76,7 +88,7 @@ progress::-moz-progress-bar { background: var(--sun); }
 
 /* A tall window: the panel comes up from the bottom. */
 @media (orientation: portrait) {
-  .sheet { top: auto; left: 0; width: auto; max-height: 84%; border-radius: 20px 20px 0 0; animation-name: from-below; }
+  .sheet { top: auto; left: 0; width: auto; max-height: 84%; gap: 10px; padding-top: 18px; border-radius: 20px 20px 0 0; animation-name: from-below; }
 }
 
 /* A phone on its side. */
@@ -87,10 +99,17 @@ progress::-moz-progress-bar { background: var(--sun); }
   .news li { padding: 4px 8px; gap: 8px; font-size: 12px; }
   .news strong { font-size: 14px; }
   .news canvas { width: 36px; height: 26px; }
-  .shop { grid-template-columns: repeat(4, 1fr); }
-  .shop button { padding: 5px 8px; }
-  .shop strong { font-size: 14px; }
-  .shop small, .shop legend { display: none; }
+  .shop { padding: 22px 8px 6px; }
+  .shop header { margin-bottom: 4px; }
+  .shop h2 { font-size: 15px; }
+  .cart { height: 22px; font-size: 13px; }
+  .goods { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .goods button { align-content: start; padding: 4px 7px; }
+  .goods canvas { width: 38px; height: 26px; }
+  .goods strong { font-size: 13px; }
+  .goods small { font-size: 11.5px; line-height: 1.15; }
+  .tag { padding: 1px 6px; font-size: 12px; }
+  .tag span { display: none; }
   .foot { gap: 4px; grid-template-columns: 1fr auto; align-items: center; }
   .goal { grid-column: 1 / -1; padding-top: 6px; }
   .foot .go { min-height: 46px; grid-column: 1; }
@@ -110,7 +129,7 @@ progress::-moz-progress-bar { background: var(--sun); }
 @keyframes slide { from { opacity: 0; translate: -24px 0; } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes fade { to { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .urgent, .sheet, .news li, .streak, .result, .result .big { animation: none; } progress::-webkit-progress-value { transition: none; } .lost { animation-name: fade-late; } }
+@media (prefers-reduced-motion: reduce) { .urgent, .sheet, .news li, .streak, .result, .result .big, .cart b { animation: none; } progress::-webkit-progress-value { transition: none; } .lost { animation-name: fade-late; } }
 
 /* An upright phone: the time sits under the score, clear of the boat. */
 @media (orientation: portrait) and (max-width: 600px) {
