@@ -1,19 +1,20 @@
 import * as Phaser from 'phaser';
-import { CURRENT, FISH, INK, MISS_SECONDS, TWIN, WATER_Y } from '../rules/config';
+import { FISH, INK, MISS_SECONDS, TWIN, WATER_Y } from '../rules/config';
 import { guideEnd } from '../rules/guide';
+import { levelAt } from '../rules/levels';
 import { drift, hookPoints, originOf } from '../rules/game';
 import type { Fish, Game } from '../rules/types';
 import { bindInput } from '../input';
 import type { Session } from '../session';
 import { BLEED, fitZoom } from '../view/viewport';
 import { BACK_RES, createArt, prepareArt, type Art, frameOf, RES, SOFT_RES, speciesOf, STRIPS, textureOf } from '../view/art';
-import { ANEMONE, INK_ART } from '../view/creatures';
+import { ANEMONE, INK_ART, TURTLE } from '../view/creatures';
 import { BED_ABOVE, BUBBLE, FAR, WEEDS, type Weed } from '../view/scenery';
-import { BOAT, HOOK } from '../view/tackle';
+import { BOAT, BOOT, HOOK, PEARL } from '../view/tackle';
 import type { Audio } from '../view/audio';
 import { detect, watch, type GameEvent, type Seen } from '../view/events';
 import { FishSprite } from '../view/fish';
-import { lineCurve, spring, type Point } from '../view/motion';
+import { hang, lineCurve, spring, type Point } from '../view/motion';
 
 interface Particle {
   x: number;
@@ -27,6 +28,9 @@ interface Particle {
   gravity: number;
   ring?: boolean;
 }
+
+/** From the hook's bend to its eye. */
+const EYE: Point = { x: HOOK.eye.x - HOOK.bend.x, y: HOOK.eye.y - HOOK.bend.y };
 
 /** Where on the bed a swimmer's shadow falls, above the floor line. */
 const SHADOW_LINE = 26;
@@ -67,6 +71,8 @@ class ExpeditionScene extends Phaser.Scene {
   private bend = spring(160, 9);
   private windUp = 0;
   private hooks: Phaser.GameObjects.Image[] = [];
+  /** C2: the point of each hook, seen through what it holds. */
+  private barbs: Phaser.GameObjects.Image[] = [];
   private weeds: { strips: Phaser.GameObjects.Image[]; x: number; phase: number }[] = [];
   private anemones: Phaser.GameObjects.Image[] = [];
   private shadows!: Phaser.GameObjects.Graphics;
@@ -118,6 +124,7 @@ class ExpeditionScene extends Phaser.Scene {
     this.glass = this.add.graphics().setDepth(5.2);
     this.rig = this.add.graphics().setDepth(6);
     this.hooks = [0, 1].map(() => this.add.image(0, 0, 'hook').setOrigin(0.4, HOOK.bendY / HOOK.height).setScale(1 / RES).setDepth(6.5));
+    this.barbs = [0, 1].map(() => this.add.image(0, 0, 'hook').setOrigin(0.4, HOOK.bendY / HOOK.height).setScale(1 / RES).setDepth(3.3).setCrop(0, 12.4 * RES, 5.4 * RES, 9.4 * RES));
     this.plant();
     this.front = this.add.graphics().setDepth(7);
     for (let i = 0; i < 26; i++) {
@@ -302,7 +309,7 @@ class ExpeditionScene extends Phaser.Scene {
 
   /** W3: streaks and arrows that follow the water's push. */
   private drawCurrent(game: Game, seconds: number) {
-    if (!CURRENT.bend[game.level]) return;
+    if (!levelAt(game.level).current) return;
     const { current } = game;
     const strength = Math.abs(current);
     const way = Math.sign(current) || 1;
@@ -485,27 +492,29 @@ class ExpeditionScene extends Phaser.Scene {
   private drawFish(game: Game, seconds: number) {
     const alive = new Set<number>();
     const { line } = game;
-    const show = (fish: Fish, x: number, y: number, hooked: boolean, side?: 1 | -1) => {
+    const show = (fish: Fish, x: number, y: number, pull: Point | null, side?: 1 | -1) => {
       alive.add(fish.id);
-      if (fish.kind === 'pearl' || fish.kind === 'boot') return this.drawThing(fish, x, y, hooked);
+      if (fish.kind === 'pearl' || fish.kind === 'boot') return this.drawThing(fish, x, y, pull);
       const heading = side ?? (fish.vx < 0 ? -1 : 1);
-      if (fish.kind === 'turtle') return this.drawTurtle(fish, x, y, heading, hooked);
+      if (fish.kind === 'turtle') return this.drawTurtle(fish, x, y, heading, pull);
       let sprite = this.fish.get(fish.id);
       if (!sprite) this.fish.set(fish.id, (sprite = new FishSprite(this, speciesOf(fish)!, heading)));
       // A nearby hook makes a fish beat its tail harder. It does not change its path.
       const near = line.phase === 'casting' ? Math.max(0, 1 - Math.hypot(line.x - x, line.y - y) / 130) : 0;
       // Nose follows the climb or dive.
       const tilt = FISH[fish.kind].dip ? Math.cos(game.tick / 60 * 1.7 + fish.id * 2) * 0.28 : 0;
-      sprite.update(seconds, x, y, heading, Math.abs(fish.vx), hooked, this.calm, near * 2, tilt);
+      sprite.update(seconds, x, y, heading, Math.abs(fish.vx), pull, this.calm, near * 2, tilt);
       sprite.shade(this.deepTint(y));
       this.shadow(x, y, FISH[fish.kind].radius * 1.7);
     };
-    for (const fish of game.fish) show(fish, fish.x, fish.y, false);
-    // The hook is in the mouth, so the body hangs below it.
+    for (const fish of game.fish) show(fish, fish.x, fish.y, null);
     const points = hookPoints(game);
+    // C3: weight pulls down, and the water drags the body back along the line.
+    const away = Math.atan2(line.y - this.origin.y, line.x - this.origin.x);
+    const pull = { x: Math.cos(away) * 0.55, y: 1 };
     // Two catches hang side by side, each turned away from the other.
     line.caught.forEach((fish, i) => {
-      if (fish) show(fish, points[i].x, points[i].y + FISH[fish.kind].radius, true, points.length > 1 ? (i ? 1 : -1) : undefined);
+      if (fish) show(fish, points[i].x, points[i].y, pull, points.length > 1 ? (i ? 1 : -1) : undefined);
     });
     for (const [id, sprite] of this.fish) {
       if (!alive.has(id)) {
@@ -522,27 +531,32 @@ class ExpeditionScene extends Phaser.Scene {
   }
 
   /** Y1: paddles along level; hooked, it hangs by the mouth and paddles harder. */
-  private drawTurtle(fish: Fish, x: number, y: number, heading: 1 | -1, hooked: boolean) {
+  private drawTurtle(fish: Fish, x: number, y: number, heading: 1 | -1, pull: Point | null) {
     let image = this.things.get(fish.id);
     if (!image) this.things.set(fish.id, (image = this.add.image(x, y, 'turtle0').setScale(1 / RES).setDepth(2.5)));
     const t = this.calm ? this.time_ * 0.5 : this.time_;
-    const lean = hooked ? -1.25 + (this.calm ? 0 : Math.sin(t * 5) * 0.12) : Math.sin(t * 1.6 + fish.id) * 0.07;
+    const mouth = { x: TURTLE.mouth.x - TURTLE.width / 2, y: TURTLE.mouth.y - TURTLE.height / 2 };
+    const at = pull ? hang({ x, y }, mouth, heading, pull, this.calm ? 0 : Math.sin(t * 5) * 0.1) : { x, y, rotation: Math.sin(t * 1.6 + fish.id) * 0.07 * heading };
     image
-      .setTexture(frameOf(this, 'turtle', t * (hooked ? 2.5 : 1) + fish.id))
-      .setPosition(x, y + (hooked ? 12 : 0))
+      .setTexture(frameOf(this, 'turtle', t * (pull ? 2.5 : 1) + fish.id))
+      .setPosition(at.x, at.y)
       .setFlipX(heading < 0)
-      .setRotation(lean * heading)
+      .setRotation(at.rotation)
+      .setDepth(pull ? 3.2 : 2.5)
       .setTint(this.deepTint(y));
     this.shadow(x, y, FISH.turtle.radius * 1.7);
   }
 
-  private drawThing(fish: Fish, x: number, y: number, hooked: boolean) {
+  private drawThing(fish: Fish, x: number, y: number, pull: Point | null) {
     let image = this.things.get(fish.id);
     if (!image) this.things.set(fish.id, (image = this.add.image(x, y, fish.kind).setScale(1 / RES).setDepth(2)));
     if (y > WATER_Y) this.shadow(x, y, FISH[fish.kind].radius * 1.6);
     image.setTint(this.deepTint(y));
-    const sway = Math.sin(this.time_ * (hooked ? 7 : 1.4) + fish.id) * (hooked ? 0.3 : fish.kind === 'boot' ? 0.14 : 0);
-    image.setPosition(x, y).setRotation(sway);
+    if (pull) {
+      const { width, height, grip } = fish.kind === 'boot' ? BOOT : PEARL;
+      const at = hang({ x, y }, { x: grip.x - width / 2, y: grip.y - height / 2 }, 1, pull, Math.sin(this.time_ * 5 + fish.id) * (this.calm ? 0.05 : 0.14));
+      image.setPosition(at.x, at.y).setRotation(at.rotation).setDepth(3.2);
+    } else image.setPosition(x, y).setRotation(fish.kind === 'boot' ? Math.sin(this.time_ * 1.4 + fish.id) * 0.14 : 0);
     // The pearl glints now and then.
     const glint = Math.max(0, Math.sin(this.time_ * 2.4 + fish.id)) ** 6;
     if (fish.kind === 'pearl' && glint > 0.05) {
@@ -597,18 +611,28 @@ class ExpeditionScene extends Phaser.Scene {
 
     const end: Point = line.phase === 'ready' ? { x: tip.x, y: WATER_Y - 6 + Math.sin(this.time_ * 3) * 1.5 } : { x: line.x, y: line.y };
     const sag = line.phase === 'casting' ? 14 : line.phase === 'returning' && !holding ? 5 : 0;
-    const path = lineCurve(tip, end, sag, 16);
+    const twin = line.caught.length === 2;
+    // C2: the hook lies along the pull, and the line is tied to its eye.
+    const out = line.phase === 'casting' || line.phase === 'returning';
+    const turn = !twin && out ? Math.atan2(tip.y - end.y, tip.x - end.x) - Math.atan2(EYE.y, EYE.x) : 0;
+    const knot: Point = twin ? (line.phase === 'casting' ? end : { x: end.x, y: end.y + EYE.y }) : { x: end.x + EYE.x * Math.cos(turn) - EYE.y * Math.sin(turn), y: end.y + EYE.x * Math.sin(turn) + EYE.y * Math.cos(turn) };
+    const path = lineCurve(tip, knot, sag, 16);
     // Carried by the current, a flying line bows the same way the hook went.
     if (line.phase === 'casting' && game.current) {
-      const whole = drift(game, end.y);
+      const whole = drift(game, knot.y);
       path.forEach((p, i) => (p.x += drift(game, p.y) - whole * (i / 16)));
     }
     g.lineStyle(1.4, 0xf5fbff, 0.95).strokePoints(path.map((p) => new Phaser.Math.Vector2(p.x, p.y)));
-    const twin = line.caught.length === 2;
     if (!twin) {
       this.hooks[1].setVisible(false);
-      this.hooks[0].setVisible(!line.caught[0]).setPosition(end.x, end.y).setRotation(0).setScale(1 / RES).setFlipX(false);
-    } else this.spinner(g, game, end);
+      this.hooks[0].setVisible(true).setPosition(end.x, end.y).setRotation(turn).setFlipX(false);
+    } else this.spinner(g, game, end, knot);
+    // A held hook goes behind the catch, and only its point comes through.
+    this.hooks.forEach((hook, i) => {
+      const held = Boolean(line.caught[i]);
+      hook.setDepth(held ? 3.1 : 6.5);
+      this.barbs[i].setVisible(held).setPosition(hook.x, hook.y).setRotation(hook.rotation);
+    });
 
     const f = this.front.clear();
     if (line.phase === 'tangled') {
@@ -634,15 +658,16 @@ class ExpeditionScene extends Phaser.Scene {
   }
 
   /** T1: two hooks on arms from a swivel: circling on the way out, level on the way back and at rest. */
-  private spinner(g: Phaser.GameObjects.Graphics, game: Game, end: Point) {
+  private spinner(g: Phaser.GameObjects.Graphics, game: Game, end: Point, centre: Point) {
     const { line } = game;
     const out = line.phase === 'casting';
-    const centre = line.phase === 'ready' || line.phase === 'tangled' ? { x: end.x, y: end.y + 6 } : end;
-    const points = line.phase === 'ready' || line.phase === 'tangled'
-      ? [{ x: centre.x - TWIN.apart, y: centre.y + 8 }, { x: centre.x + TWIN.apart, y: centre.y + 8 }]
-      : hookPoints(game);
+    const resting = line.phase === 'ready' || line.phase === 'tangled';
+    const points = resting ? [{ x: end.x - TWIN.apart, y: end.y }, { x: end.x + TWIN.apart, y: end.y }] : hookPoints(game);
     this.hooks.forEach((hook, i) => {
       const tip = points[i];
+      const flip = i === 1 && !line.caught[i];
+      // The arm meets the hook at its eye, but for the turning hooks, which lie along it.
+      const to = out ? tip : { x: tip.x + EYE.x * (flip ? -1 : 1), y: tip.y + EYE.y };
       const angle = Math.atan2(tip.y - centre.y, tip.x - centre.x);
       // A short, faint trail shows which way they turn.
       if (out) {
@@ -653,14 +678,14 @@ class ExpeditionScene extends Phaser.Scene {
           g.strokePath();
         }
       }
-      g.lineStyle(3, 0x1b2228, 0.85).lineBetween(centre.x, centre.y, tip.x, tip.y);
-      g.lineStyle(1.6, 0xdfe7ec, 1).lineBetween(centre.x, centre.y, tip.x, tip.y);
+      g.lineStyle(3, 0x1b2228, 0.85).lineBetween(centre.x, centre.y, to.x, to.y);
+      g.lineStyle(1.6, 0xdfe7ec, 1).lineBetween(centre.x, centre.y, to.x, to.y);
       hook
-        .setVisible(!line.caught[i])
+        .setVisible(true)
         .setPosition(tip.x, tip.y)
         .setRotation(out ? angle - Math.PI / 2 : 0)
         .setScale(1 / RES)
-        .setFlipX(i === 1);
+        .setFlipX(flip);
     });
     g.fillStyle(0x4a300a).fillCircle(centre.x, centre.y, 4.8);
     g.fillStyle(0xc98a1e).fillCircle(centre.x, centre.y, 3.9);

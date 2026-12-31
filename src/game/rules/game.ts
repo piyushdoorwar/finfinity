@@ -1,5 +1,5 @@
 import { BIG_HOOK_REACH, CURRENT, DURATION, EXTRA_SECONDS, FISH, INK, JELLY, LAYOUTS, LINE, MISS_SECONDS, OCTOPUS, ORIGIN, PEARL_SECONDS, SPAWN_BAND, SLOW_WATER, STEP, STREAK, TWIN, WATER_Y, type Layout } from './config';
-import { LEVELS } from './levels';
+import { levelAt } from './levels';
 import type { Fish, FishKind, Game, Line, PowerUp } from './types';
 
 /** Where the line starts: the rod at the boat, in the middle of the lake. */
@@ -42,13 +42,14 @@ function spawn(game: Game, kind: FishKind, fromSide: boolean): Fish {
   let x = fromSide ? (direction > 0 ? radius : radius + span) : radius + random(game) * span;
   // Pearls rest where a cast can reach them.
   if (kind === 'pearl') x = game.width * (0.22 + random(game) * 0.56);
-  const pace = LEVELS[game.level].speed * (game.powerUps.includes('slow') ? SLOW_WATER : 1);
+  const pace = levelAt(game.level).speed * (game.powerUps.includes('slow') ? SLOW_WATER : 1);
   return { id: game.nextId++, kind, x, y, homeY: y, vx: direction * speed * pace };
 }
 
 export function createGame(seed: number, duration = DURATION, level = 0, score = 0, powerUps: PowerUp[] = [], layout: Layout = 'wide'): Game {
   const durationTicks = Math.round((duration + (powerUps.includes('time') ? EXTRA_SECONDS : 0)) / STEP);
   const size = LAYOUTS[layout];
+  const plan = levelAt(level);
   const game: Game = {
     layout,
     ...size,
@@ -64,7 +65,7 @@ export function createGame(seed: number, duration = DURATION, level = 0, score =
     status: 'playing',
     level,
     powerUps,
-    quota: LEVELS[level].quota,
+    quota: plan.quota,
     tick: 0,
     durationTicks,
     timeLeft: durationTicks * STEP,
@@ -80,17 +81,16 @@ export function createGame(seed: number, duration = DURATION, level = 0, score =
     seed,
     nextId: 1,
   };
-  for (const [kind, count] of Object.entries(LEVELS[level].fish) as [FishKind, number][]) {
+  for (const [kind, count] of Object.entries(plan.fish) as [FishKind, number][]) {
     for (let i = 0; i < count; i++) game.fish.push(spawn(game, kind, false));
   }
   if (level >= OCTOPUS.fromLevel) game.nextOctopus = tickWithin(game, OCTOPUS.first);
-  const jellies = level >= JELLY.twoFromLevel ? 2 : level >= JELLY.fromLevel ? 1 : 0;
-  for (let i = 0; i < jellies; i++) {
+  for (let i = 0; i < (plan.jellies ?? 0); i++) {
     const homeY = SPAWN_BAND.top + 60 + random(game) * (game.height - SPAWN_BAND.top - 220);
-    const x = game.width * (i ? 0.72 : 0.24) + (random(game) - 0.5) * 60;
+    const x = game.width * [0.24, 0.72, 0.48, 0.88, 0.12][i % 5] + (random(game) - 0.5) * 60;
     game.jellies.push({ x, y: homeY, homeY, vx: (random(game) < 0.5 ? 1 : -1) * JELLY.speed, phase: random(game) * 6 });
   }
-  if (CURRENT.bend[level]) {
+  if (plan.current) {
     game.currentStart = random(game) < 0.5 ? 1 : -1;
     game.current = currentAt(game);
   }
@@ -99,7 +99,7 @@ export function createGame(seed: number, duration = DURATION, level = 0, score =
 
 /** W1: swings smoothly from one side to the other, holding at full strength between turns. */
 function currentAt(game: Game): number {
-  if (!CURRENT.bend[game.level]) return 0;
+  if (!levelAt(game.level).current) return 0;
   // Starts part of the way in, so there is a push from the first cast.
   const swing = Math.sin(((game.tick * STEP + 2) / CURRENT.period) * Math.PI * 2);
   return game.currentStart * Math.max(-1, Math.min(1, swing * 1.6));
@@ -108,7 +108,7 @@ function currentAt(game: Game): number {
 /** How far sideways the current carries a flying hook at this depth: little near the top, more below. */
 export function drift(game: Game, y: number): number {
   const depth = Math.max(0, y - WATER_Y) / (game.height - WATER_Y);
-  return game.current * CURRENT.bend[game.level] * depth * depth;
+  return game.current * (levelAt(game.level).current ?? 0) * depth * depth;
 }
 
 /** A tick so many seconds from now, within the given range. */

@@ -1,7 +1,6 @@
 import { cast, createGame } from './rules/game';
 import { createLoop } from './rules/loop';
 import { POWER_UPS } from './rules/config';
-import { LEVELS } from './rules/levels';
 import type { Game, PowerUp, Status } from './rules/types';
 import { layoutFor } from './view/viewport';
 import { loadProgress, newRun, saveResult } from './progress';

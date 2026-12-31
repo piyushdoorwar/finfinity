@@ -235,7 +235,8 @@ export function paintJellyfish(c: Ctx, phase = 0) {
   });
 }
 
-export const TURTLE = { width: 104, height: 62 };
+/** `mouth` is where a hook holds it. */
+export const TURTLE = { width: 104, height: 62, mouth: { x: 98, y: 31 } };
 
 /** A turtle seen from the side and a little above, swimming right. */
 export function paintTurtle(c: Ctx, phase = 0) {

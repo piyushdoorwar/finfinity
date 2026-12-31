@@ -20,6 +20,18 @@ export const lineCurve = (from: Point, to: Point, sag: number, parts: number): P
     return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t + sag * 4 * t * (1 - t) };
   });
 
+/**
+ * C1: places a drawing so that its grip sits on the hook and its middle hangs along `pull`.
+ * `grip` is measured from the drawing's middle, before it is flipped to its facing.
+ */
+export function hang(hook: Point, grip: Point, facing: 1 | -1, pull: Point, sway: number) {
+  const gx = grip.x * facing;
+  const rotation = Math.atan2(pull.y, pull.x) - Math.atan2(-grip.y, -gx) + sway;
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
+  return { x: hook.x - gx * cos + grip.y * sin, y: hook.y - gx * sin - grip.y * cos, rotation };
+}
+
 /** A damped spring: what gives motion its lag, overshoot and settle. */
 export function spring(stiffness: number, damping: number, start = 0) {
   let speed = 0;

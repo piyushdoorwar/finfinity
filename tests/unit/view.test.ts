@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from '../../src/game/rules/game';
-import { bodyWave, lineCurve, spring, tailRate, turnTowards } from '../../src/game/view/motion';
+import { bodyWave, hang, lineCurve, spring, tailRate, turnTowards } from '../../src/game/view/motion';
 import { countdownBeat, detect, watch } from '../../src/game/view/events';
 import { STEP, WATER_Y } from '../../src/game/rules/config';
 import { aimAt, cast, step } from '../../src/game/rules/game';
@@ -33,6 +33,24 @@ describe('motion', () => {
     expect(slack.at(-1)).toEqual(to);
     expect(slack[5].y).toBeCloseTo(20);
     expect(lineCurve(from, to, 0, 10).every((p) => p.y === 0)).toBe(true);
+  });
+});
+
+describe('hold', () => {
+  it('C1 keeps the grip on the hook and the weight below it, whichever way it faces', () => {
+    const hook = { x: 300, y: 200 };
+    const grip = { x: 40, y: 5 };
+    for (const facing of [1, -1] as const) {
+      for (const sway of [0, 0.3, -0.3]) {
+        const { x, y, rotation } = hang(hook, grip, facing, { x: 0, y: 1 }, sway);
+        // Where the grip ends up once the drawing is flipped, turned and placed.
+        const gx = grip.x * facing;
+        expect(x + gx * Math.cos(rotation) - grip.y * Math.sin(rotation)).toBeCloseTo(hook.x);
+        expect(y + gx * Math.sin(rotation) + grip.y * Math.cos(rotation)).toBeCloseTo(hook.y);
+        expect(y).toBeGreaterThan(hook.y + 30);
+        if (!sway) expect(x).toBeCloseTo(hook.x);
+      }
+    }
   });
 });
 

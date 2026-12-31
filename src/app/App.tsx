@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { MISS_SECONDS } from '../game/rules/config';
-import { LEVELS } from '../game/rules/levels';
+import { LEVELS, levelAt } from '../game/rules/levels';
 import type { Session } from '../game/session';
 import type { Audio } from '../game/view/audio';
 import { Intro, introDue } from './Intro';
@@ -39,7 +39,8 @@ export function App({ session, audio }: { session: Session; audio: Audio }) {
     event.currentTarget.blur();
     run();
   };
-  const level = LEVELS[hud.level];
+  const level = levelAt(hud.level);
+  /** Where the drawn-up levels end and the endless ones begin. */
   const last = hud.level === LEVELS.length - 1;
   const short = Math.max(0, hud.quota - hud.score);
   const hitRate = hud.casts ? Math.round((hud.hits / hud.casts) * 100) : 0;
@@ -90,7 +91,7 @@ export function App({ session, audio }: { session: Session; audio: Audio }) {
       </div>
         {!hud.started && !failed && !intro && (
           <div className="sheet" role="dialog" aria-label={`Level ${hud.level + 1}: ${level.name}`} key={hud.level}>
-            <p className="lab">Level {hud.level + 1} of {LEVELS.length} · 60 seconds{hud.best > 0 && ` · best ${hud.best}`}</p>
+            <p className="lab">Level {hud.level + 1} of ∞ · 60 seconds{hud.best > 0 && ` · best ${hud.best}`}</p>
             <h1>{hud.level === 0 ? 'Finfinity' : level.name}</h1>
             <ul className="news">
               {level.news.map((item) => (
@@ -119,7 +120,7 @@ export function App({ session, audio }: { session: Session; audio: Audio }) {
             <p>
               {hud.status === 'failed'
                 ? `${-over_} short of ${hud.quota}.`
-                : last ? 'You finished all ten levels.' : `${over_} over the target. That is your head start.`}
+                : last ? `${over_} over the target. From here the rounds never end.` : `${over_} over the target. That is your head start.`}
             </p>
             <dl>
               <div><dt>Casts</dt><dd>{hud.casts}</dd></div>
@@ -127,7 +128,7 @@ export function App({ session, audio }: { session: Session; audio: Audio }) {
               <div><dt>Best streak</dt><dd>{hud.bestStreak}</dd></div>
             </dl>
             <button className="go" autoFocus onClick={act(() => session.menu())}>
-              {hud.status === 'failed' ? 'Try again' : last ? 'Play from the start' : 'Next level'}
+              {hud.status === 'failed' ? 'Try again' : last ? 'Keep going' : 'Next level'}
             </button>
             {hud.status === 'failed' && hud.level > 0 && <button className="link" onClick={act(() => session.newRun())}>New game</button>}
           </div>

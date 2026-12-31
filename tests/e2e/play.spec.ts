@@ -7,7 +7,8 @@ const open = async (page: Page, query = 'seed=1', play = true) => {
   // The opening has its own test.
   await page.addInitScript(() => sessionStorage.setItem('finfinity.intro', 'yes'));
   await page.goto(`/?${query}`);
-  await expect(page.locator('.stage[data-ready]')).toBeVisible();
+  // Painting the lake takes a while on a busy machine without a graphics card.
+  await expect(page.locator('.stage[data-ready]')).toBeVisible({ timeout: 30_000 });
   if (play) await page.getByRole('button', { name: 'Play', exact: true }).click();
   return errors;
 };
@@ -165,6 +166,17 @@ test('G1 a cleared level leads to the next with the score kept, and New game sta
   await expect(page.getByTestId('score')).toHaveText('1700 of 2900');
   await page.getByRole('button', { name: 'New game' }).click();
   await expect(page.getByTestId('score')).toHaveText('0 of 600');
+});
+
+test('E1 clearing level 10 leads on to level 11', async ({ page }) => {
+  await saved(page, { level: 9, bank: 16400, best: 16400 });
+  const errors = await open(page, 'seed=1&duration=1');
+  await page.getByRole('button', { name: 'Keep going' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Level 11 of ∞');
+  await expect(page.getByTestId('score')).toHaveText('16400 of 18250');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  expect(await state(page)).toMatchObject({ level: 10, score: 16400 });
+  expect(errors).toEqual([]);
 });
 
 test('W1 the opening plays once and can be skipped', async ({ page }) => {

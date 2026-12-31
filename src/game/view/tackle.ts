@@ -220,7 +220,8 @@ export function paintFisher(c: Ctx) {
   solid(c, [10, 0, 14, 16], { bulge: 1.2, detail: 0.5, shadow: 0.8 }, (l) => fill(l, 'M17.5 12 C13 8 12.5 3.5 14.5 0.8 C18 3 19 8 18.5 12 Z', '#e4562e'));
 }
 
-export const PEARL = { width: 52, height: 44 };
+/** `grip` is where a hook holds a thing: here the lip of the shell. */
+export const PEARL = { width: 52, height: 44, grip: { x: 26, y: 7 } };
 
 /** Half of a scallop: a fan of rounded ribs from the hinge to a wavy lip. */
 function valve(c: Ctx, hinge: number, lip: number, colours: [string, string], shadow: number) {
@@ -262,7 +263,7 @@ export function paintPearl(c: Ctx) {
   blob(c, 29.6, 30.4, 3, 1.2, 'rgba(255,214,206,0.8)', -0.5);
 }
 
-export const BOOT = { width: 50, height: 46 };
+export const BOOT = { width: 50, height: 46, grip: { x: 27, y: 6 } };
 
 /** A worn leather boot, its mouth open towards the eye. */
 export function paintBoot(c: Ctx) {
@@ -309,7 +310,8 @@ export function paintBoot(c: Ctx) {
   speckle(c, 4, 14, 12, 44, 36, 40, 0.8, 'rgba(200,180,140,0.5)');
 }
 
-export const HOOK = { width: 18, height: 32, bendY: 23 };
+/** `bend` is the point of contact, `eye` where the line is tied. */
+export const HOOK = { width: 18, height: 32, bendY: 23, bend: { x: 7.2, y: 23 }, eye: { x: 11, y: 2.4 } };
 
 /** A forged steel hook with a bound eye. The point of contact is in the bend. */
 export function paintHook(c: Ctx) {

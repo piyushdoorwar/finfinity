@@ -27,9 +27,9 @@ export const SPAWN_BAND = { top: 170, clearOfBed: 60 };
 export const OCTOPUS = { fromLevel: 4, radius: 30, speed: 60, first: [6, 16], again: [12, 22] };
 export const INK = { radius: 105, seconds: 10 };
 /** J1, J2. */
-export const JELLY = { fromLevel: 6, twoFromLevel: 8, radius: 22, speed: 22, pulse: 45, stun: 3 };
-/** W1: the furthest the hook is carried, by level index, and how long one swing there and back takes. */
-export const CURRENT = { bend: [0, 0, 0, 0, 0, 0, 0, 70, 90, 110], period: 24 };
+export const JELLY = { radius: 22, speed: 22, pulse: 45, stun: 3 };
+/** W1: how long one swing of the current there and back takes. */
+export const CURRENT = { period: 24 };
 export const FISH = {
   small: { value: 25, radius: 14, speed: 70, weight: 1, returnSpeed: 300, dip: 0 },
   reef: { value: 45, radius: 18, speed: 95, weight: 2, returnSpeed: 260, dip: 26 },

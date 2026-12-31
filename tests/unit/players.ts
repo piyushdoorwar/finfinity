@@ -96,11 +96,11 @@ export function playLevel(seed: number, level: number, make: (seed: number) => P
 }
 
 /** Plays whole runs without buying anything; returns the share that got past each level. */
-export function runs(make: (seed: number) => Player, count = 200, layout: Layout = 'wide') {
-  const passed = LEVELS.map(() => 0);
+export function runs(make: (seed: number) => Player, count = 200, layout: Layout = 'wide', levels = LEVELS.length) {
+  const passed: number[] = Array(levels).fill(0);
   for (let seed = 1; seed <= count; seed++) {
     let score = 0;
-    for (let level = 0; level < LEVELS.length; level++) {
+    for (let level = 0; level < levels; level++) {
       const game = playLevel(seed * 31 + level, level, make, score, [], layout);
       if (game.status !== 'cleared') break;
       score = game.score;

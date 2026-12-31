@@ -280,6 +280,14 @@ export const LENGTH: Record<Species, number> = {
 
 export const sizeOf = (species: Species) => ({ length: LENGTH[species], height: (LENGTH[species] * LOOKS[species].height) / 200 });
 
+/** Where a hook holds a fish, from the middle of its body: just inside the lips. */
+export function mouthOf(species: Species) {
+  const look: Look = LOOKS[species];
+  const [x, y] = look.mouth.slice(1).split(/[ L]/).map(Number);
+  const scale = LENGTH[species] / 200;
+  return { x: (x - 7 - 100) * scale, y: (y + 1 - look.height / 2) * scale };
+}
+
 /** A2: species are looks only. */
 export const SWIMMERS: Partial<Record<FishKind, Species[]>> = {
   small: ['tigerbarb', 'platy'],

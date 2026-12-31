@@ -5,7 +5,7 @@ This replaces spec 003's level table, R4 and B2.
 
 ## The run
 
-- **G1** A run is ten levels. The score carries from each level into the next.
+- **G1** A run is ten levels (now endless: spec 011). The score carries from each level into the next.
 - **G2** Targets are running totals. Whatever is over one target is a head start on the next.
 - **G3** Failing a level returns to its shop with the score held on arriving there. Power-ups bought for the failed try are refunded.
 - **G4** The level reached, the score held and the best total are saved on the device. "New game" starts over.
